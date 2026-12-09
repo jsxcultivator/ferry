@@ -12,8 +12,9 @@
 #   --binary PATH         Use a local binary instead of downloading one
 #                         (skips the GitHub download+checksum step entirely;
 #                         for offline installs and testing)
-#   --port PORT           FERRY_ADDR port (default 8080)
-#   --addr ADDR           Full FERRY_ADDR, overrides --port (default 127.0.0.1:8080)
+#   --port PORT           FERRY_ADDR port. Default: 8080 if it is free,
+#                         otherwise a random free port (printed at the end)
+#   --addr ADDR           Full FERRY_ADDR, overrides --port (default 127.0.0.1:<port>)
 #   --root DIR            FERRY_ROOT, the files Ferry manages (default /srv/ferry)
 #   --admin NAME          Admin username to create (default: prompt)
 #   --no-terminal         Set FERRY_TERMINAL=false
@@ -43,7 +44,7 @@ set -euo pipefail
 REPO="jsxcultivator/ferry"
 VERSION=""
 LOCAL_BINARY=""
-PORT="8080"
+PORT=""
 ADDR=""
 FERRY_ROOT_DIR="/srv/ferry"
 ADMIN_NAME=""
@@ -61,14 +62,14 @@ SERVICE_FILE="/etc/systemd/system/ferry.service"
 SVC_USER="ferry"
 SVC_GROUP="ferry"
 
-usage() { sed -n '2,25p' "$0" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '2,26p' "$0" | sed 's/^# \{0,1\}//'; }
 
 while [ $# -gt 0 ]; do
   case "$1" in
     --version) VERSION="$2"; shift 2 ;;
     --binary) LOCAL_BINARY="$2"; shift 2 ;;
     --port) PORT="$2"; shift 2 ;;
-    --addr) ADDR="$2"; shift 2 ;;
+    --addr) ADDR="$2"; ADDR_FROM_FLAG="true"; shift 2 ;;
     --root) FERRY_ROOT_DIR="$2"; shift 2 ;;
     --admin) ADMIN_NAME="$2"; shift 2 ;;
     --no-terminal) NO_TERMINAL="true"; shift ;;
@@ -80,7 +81,6 @@ while [ $# -gt 0 ]; do
   esac
 done
 
-[ -n "$ADDR" ] || ADDR="127.0.0.1:${PORT}"
 
 log()  { printf '==> %s\n' "$*"; }
 step() { printf '\n--> [privileged] %s\n' "$*"; }
@@ -174,18 +174,53 @@ if ! command -v curl >/dev/null 2>&1 && ! command -v wget >/dev/null 2>&1; then
 fi
 [ -z "$MISSING" ] || die "missing required tools:$MISSING. Install them (e.g. 'apt-get install -y curl tar coreutils passwd') and re-run."
 
-# Fail early if the listen port is already taken by something else. Without
-# this the install "succeeds" and only the post-start healthcheck fails.
-# Only checked on a first install: on an upgrade the port is held by Ferry
-# itself. On an upgrade, FERRY_ADDR comes from the existing ferry.env, not
-# from --port/--addr.
-if [ ! -f "$ENV_FILE" ] && command -v ss >/dev/null 2>&1; then
-  LISTEN_PORT="${ADDR##*:}"
-  HOLDER="$(ss -ltnpH "sport = :$LISTEN_PORT" 2>/dev/null | head -n1)"
-  if [ -n "$HOLDER" ]; then
-    HOLDER_NAME="$(printf '%s' "$HOLDER" | sed -n 's/.*users:(("\([^"]*\)".*/\1/p')"
-    die "port $LISTEN_PORT is already in use${HOLDER_NAME:+ by '$HOLDER_NAME'}. Pick a free one, e.g.: sudo bash install.sh --port 8090"
+# Choose the listen address.
+#  - Upgrade (ferry.env exists): keep whatever FERRY_ADDR is configured there.
+#    --port/--addr are ignored, the config is never rewritten.
+#  - --port/--addr given: use it, and stop if something else holds it.
+#  - Nothing given: 8080 if free, otherwise a random free port, so a busy
+#    8080 never turns into a failed healthcheck.
+port_in_use() { # port_in_use PORT -> 0 if something listens on it
+  if command -v ss >/dev/null 2>&1; then
+    [ -n "$(ss -ltnH "sport = :$1" 2>/dev/null | head -n1)" ]
+  else
+    (exec 3<>"/dev/tcp/127.0.0.1/$1") 2>/dev/null
   fi
+}
+port_holder() { # best-effort name of the process listening on PORT
+  command -v ss >/dev/null 2>&1 || return 0
+  ss -ltnpH "sport = :$1" 2>/dev/null | head -n1 | sed -n 's/.*users:(("\([^"]*\)".*/\1/p'
+}
+
+if [ -f "$ENV_FILE" ]; then
+  CONFIGURED_ADDR="$(sed -n 's/^[[:space:]]*FERRY_ADDR=//p' "$ENV_FILE" | tail -n1 | tr -d "\"' ")"
+  ADDR="${CONFIGURED_ADDR:-127.0.0.1:8080}"
+  if [ -n "$PORT" ] || [ "${ADDR_FROM_FLAG:-}" = "true" ]; then
+    log "Keeping FERRY_ADDR=$ADDR from $ENV_FILE (--port/--addr only apply to a first install)"
+  fi
+elif [ -n "$ADDR" ] || [ -n "$PORT" ]; then
+  [ -n "$ADDR" ] || ADDR="127.0.0.1:${PORT}"
+  LISTEN_PORT="${ADDR##*:}"
+  case "$LISTEN_PORT" in ''|*[!0-9]*) die "invalid port in '$ADDR'" ;; esac
+  if port_in_use "$LISTEN_PORT"; then
+    HOLDER_NAME="$(port_holder "$LISTEN_PORT")"
+    die "port $LISTEN_PORT is already in use${HOLDER_NAME:+ by '$HOLDER_NAME'}. Pick another --port, or leave it out and the installer will choose a free one."
+  fi
+else
+  if ! port_in_use 8080; then
+    PORT=8080
+  else
+    HOLDER_NAME="$(port_holder 8080)"
+    # 20000-32767 sits below the kernel's default ephemeral range
+    # (32768-60999), so outgoing connections won't grab it later.
+    for _ in $(seq 1 50); do
+      CANDIDATE=$(( 20000 + RANDOM % 12768 ))
+      if ! port_in_use "$CANDIDATE"; then PORT="$CANDIDATE"; break; fi
+    done
+    [ -n "$PORT" ] || die "port 8080 is in use and no free port was found. Re-run with --port PORT."
+    log "Port 8080 is in use${HOLDER_NAME:+ by '$HOLDER_NAME'}, so Ferry will use port $PORT instead"
+  fi
+  ADDR="127.0.0.1:${PORT}"
 fi
 
 fetch() { # fetch URL DEST
@@ -472,8 +507,8 @@ if [ -n "$GENERATED_PASSWORD" ]; then
 fi
 if [[ "$ADDR" == 127.0.0.1:* ]]; then
   echo "  Ferry is bound to localhost only. From your workstation, reach it via an SSH tunnel:"
-  echo "    ssh -L 8080:127.0.0.1:${ADDR##*:} <user>@<this-host>"
-  echo "  then open http://127.0.0.1:8080"
+  echo "    ssh -L ${ADDR##*:}:127.0.0.1:${ADDR##*:} <user>@<this-host>"
+  echo "  then open http://localhost:${ADDR##*:}"
 fi
 echo
 echo "  For real remote access, put a reverse proxy with HTTPS in front — see docs/REVERSE_PROXY.md."

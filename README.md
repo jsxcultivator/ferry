@@ -90,9 +90,9 @@ The installer:
 
 With `--yes`, it skips the questions, generates a password and prints it once.
 
-If something else on the server already uses port 8080, the installer stops and tells you. Pick another port with `--port 8090`.
+Ferry uses port 8080. If something else on the server already has it, the installer picks a random free port instead and tells you which one at the end. To choose the port yourself, add `--port 8090`.
 
-**3. Open it.** By default Ferry only listens on `127.0.0.1:8080`, so the internet can't reach it. From your own computer, open an SSH tunnel:
+**3. Open it.** Ferry only listens on `127.0.0.1` (the server itself), so the internet can't reach it. The installer prints the exact tunnel command at the end. With the default port it is:
 
 ```bash
 ssh -L 8080:127.0.0.1:8080 you@your-server

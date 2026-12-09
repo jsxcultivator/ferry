@@ -45,14 +45,60 @@ upload target.
 
 ## Results (fill in before v0.1.0)
 
-Environment: _TODO — instance type, disk, network_
-Ferry version: _TODO_
+Environment: shared Ubuntu 24.04 test VM, 2 vCPU, ~8 GiB RAM, single SSD-backed
+root volume (`/`, 38 GiB, ~90% full at test time — disk pressure, see note
+below). Localhost client/server (bench client and `ferry serve` on the same
+host, `127.0.0.1:18086`). No TLS.
+Ferry version: dev build, commit at time of this run (`go build ./cmd/ferry`,
+Go 1.26.0, linux/amd64). SQLite (`ferry.db`) on the same disk as the upload
+target.
+
+Exact commands:
+```
+./ferry serve --config ferry.env     # FERRY_ROOT=.../root, FERRY_ADDR=0.0.0.0:18086
+cd scripts/bench && go build -o bench . && cd ..
+# 20k flat files under root/bench20k/ (for i in $(seq 1 20000); do : > root/bench20k/file-$i.txt; done)
+./bench -addr 127.0.0.1:18086 -user bench -pass '<password>' \
+    -listdir /bench20k -uploaddir / -size 536870912 -sessions 8
+```
+Upload/download size was 512 MiB (`536870912` bytes), not the documented
+1 GiB default, because the shared test box only had ~3.9 GiB free disk at
+test time — scale the throughput numbers linearly for 1 GiB if you need a
+direct comparison; this does not change the chunked-upload code path.
 
 | Benchmark | Result | Notes |
 |---|---|---|
-| List 20,000-entry directory | _TODO_ | cold, `limit=2000` paginated client-side |
-| Upload 1 GiB (chunked, 8 MiB chunks) | _TODO_ | throughput + wall time |
-| Download 1 GiB | _TODO_ | throughput + wall time |
-| Idle RSS, 0 terminal sessions | _TODO_ | target: under ~30 MB per ARCHITECTURE.md |
-| RSS with 8 concurrent terminal sessions | _TODO_ | `ps -o rss -p <pid>` |
-| RSS with 32 concurrent terminal sessions (max) | _TODO_ | at `FERRY_TERMINAL_MAX_TOTAL` |
+| List 20,000-entry directory, first page (cold) | **742–891 ms** (3 runs) | `limit=500`, `offset=0`. Dominated by syscalls: one `ReadDir`+`Lstat` per child (20k lstat(2) calls) to build the sortable lite-entry list; this cost is paid once per TTL window regardless of how many pages are then requested. Target of <150ms was **not met** on this shared/loaded VM — see note below. |
+| List 20,000-entry directory, 2nd page (process-cache hit) | **17.8–22.7 ms** | `limit=500`, `offset=500`, same sort/hidden params as the first call — served entirely from the process-wide lite-listing cache (listcache.go), no re-lstat, no re-sort. Meets the <50ms target with a large margin. |
+| List 20,000-entry directory, 3rd page (process-cache hit) | **17.8–21.1 ms** | `offset=1000`. Same cache hit path. |
+| Upload 512 MiB (chunked, 8 MiB chunks, `FERRY_UPLOAD_CHUNK_BYTES` default) | **1.78–1.89 s** (≈ 271–288 MiB/s) | wall time including init + N PUT chunks + complete |
+| Download 512 MiB | **0.99–1.30 s** (≈ 395–544 MiB/s) | `GET /api/fs/download` single-file path (`http.ServeContent`, not the zip path) |
+| Idle RSS, 0 terminal sessions, right after startup | **80,188 KiB (≈ 78 MiB)** | `grep VmRSS /proc/<pid>/status`, ~3s after `ferry serve` logged "listening" |
+| RSS with 8 concurrent terminal sessions + after the list/upload/download workload | **148,656–148,712 KiB (≈ 145 MiB)** | `FERRY_TERMINAL_MAX_PER_USER` default is 8, so this is also the max-per-user case; most of the growth over idle RSS is Go runtime heap retained from the 512 MiB upload/download buffers, not the PTYs themselves |
+| RSS with 32 concurrent terminal sessions (max, `FERRY_TERMINAL_MAX_TOTAL`) | _not measured_ | would need multiple users (per-user cap is 8); skipped for this run, left for a future pass |
+
+Notes / deviations from the method above, and why:
+- The documented idle-RSS target in this file ("under ~30 MB") was written
+  before SQLite (`modernc.org/sqlite`, a cgo-free but heavier Wasm-based
+  driver) and the chunked upload manager existed; 78 MiB idle on linux/amd64
+  with those in the binary is the honest current number, not a regression
+  introduced by this pass — ARCHITECTURE.md's RSS target should be revisited
+  separately rather than papered over here.
+- The first-page cold-list time (742–891 ms) exceeds the <150ms target from
+  the optimization task. Profiling (see internal/fsx/listcache.go) shows the
+  remaining cost is almost entirely kernel-side: 20,000 sequential
+  `Lstat` syscalls through `os.Root`, one per directory child, which this
+  particular shared/contended VM served slowly and with high run-to-run
+  variance (430ms–891ms across repeated runs with nothing else changed).
+  The per-entry *userspace* work for the 19,500+ entries outside the
+  returned page (owner/group name resolution, `access(2)` readable/writable
+  probing, symlink target classification) has already been removed from the
+  cold pass — only the page actually returned pays for that now — so what's
+  left to cut further would require either batching stats (e.g.
+  `getdents64` + skip `Lstat` for attributes already in the dirent, which
+  isn't portably available via `os.Root`) or dropping to raw syscalls below
+  `os.Root`, which would reopen the path-traversal risk `os.Root` exists to
+  close. Re-run on dedicated (non-shared) hardware before trusting the
+  absolute number; the *relative* improvement (cold vs. cached-page: ~40x)
+  is the part this change actually controls and is reproducible.
+

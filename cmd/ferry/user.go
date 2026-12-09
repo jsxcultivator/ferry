@@ -29,9 +29,27 @@ func openDBForCLI(args []string) (*store.DB, []string, error) {
 	return db, rest, nil
 }
 
+// openDBForCLIConfig is like openDBForCLI but takes an already-extracted
+// --config value directly (used by subcommands that parse their own flags
+// with parseUserFlags, which strips --config before this is called).
+func openDBForCLIConfig(configFile string) (*store.DB, error) {
+	cfg, err := config.Load(configFile)
+	if err != nil {
+		return nil, fmt.Errorf("loading config: %w", err)
+	}
+	if err := os.MkdirAll(cfg.DataDir, 0700); err != nil {
+		return nil, fmt.Errorf("creating data dir: %w", err)
+	}
+	db, err := store.Open(filepath.Join(cfg.DataDir, "ferry.db"))
+	if err != nil {
+		return nil, fmt.Errorf("opening database: %w", err)
+	}
+	return db, nil
+}
+
 func cmdUser(args []string) error {
 	if len(args) == 0 {
-		return fmt.Errorf("usage: ferry user <add|passwd|list|del|reset-totp> ...")
+		return fmt.Errorf("usage: ferry user <add|passwd|list|del|reset-totp>")
 	}
 	sub := args[0]
 	rest := args[1:]
@@ -57,9 +75,14 @@ type flagSet struct {
 	noTerminal    bool
 	readOnly      bool
 	passwordStdin bool
+	config        string
 	positional    []string
 }
 
+// parseUserFlags parses every flag any `ferry user ...` subcommand accepts,
+// in any order relative to the positional username argument (before, after,
+// or interleaved), including --config (shared with serve/backup per
+// CONFIGURATION.md).
 func parseUserFlags(args []string) flagSet {
 	var fs flagSet
 	for i := 0; i < len(args); i++ {
@@ -77,6 +100,11 @@ func parseUserFlags(args []string) flagSet {
 			fs.readOnly = true
 		case "--password-stdin":
 			fs.passwordStdin = true
+		case "--config":
+			if i+1 < len(args) {
+				fs.config = args[i+1]
+				i++
+			}
 		default:
 			fs.positional = append(fs.positional, args[i])
 		}
@@ -116,10 +144,10 @@ func readPassword(stdin bool) (string, error) {
 func userAdd(args []string) error {
 	fs := parseUserFlags(args)
 	if len(fs.positional) != 1 {
-		return fmt.Errorf("usage: ferry user add <name> [--admin] [--root DIR] [--no-terminal] [--read-only] [--password-stdin]")
+		return fmt.Errorf("usage: ferry user add <name> [--admin] [--root DIR] [--no-terminal] [--read-only] [--password-stdin] [--config FILE]")
 	}
 	name := fs.positional[0]
-	db, _, err := openDBForCLI(nil)
+	db, err := openDBForCLIConfig(fs.config)
 	if err != nil {
 		return err
 	}
@@ -148,10 +176,10 @@ func userAdd(args []string) error {
 func userPasswd(args []string) error {
 	fs := parseUserFlags(args)
 	if len(fs.positional) != 1 {
-		return fmt.Errorf("usage: ferry user passwd <name> [--password-stdin]")
+		return fmt.Errorf("usage: ferry user passwd <name> [--password-stdin] [--config FILE]")
 	}
 	name := fs.positional[0]
-	db, _, err := openDBForCLI(nil)
+	db, err := openDBForCLIConfig(fs.config)
 	if err != nil {
 		return err
 	}
@@ -176,7 +204,8 @@ func userPasswd(args []string) error {
 }
 
 func userList(args []string) error {
-	db, _, err := openDBForCLI(nil)
+	fs := parseUserFlags(args)
+	db, err := openDBForCLIConfig(fs.config)
 	if err != nil {
 		return err
 	}
@@ -205,37 +234,40 @@ func userList(args []string) error {
 }
 
 func userDel(args []string) error {
-	if len(args) != 1 {
-		return fmt.Errorf("usage: ferry user del <name>")
+	fs := parseUserFlags(args)
+	if len(fs.positional) != 1 {
+		return fmt.Errorf("usage: ferry user del <name> [--config FILE]")
 	}
-	db, _, err := openDBForCLI(nil)
+	db, err := openDBForCLIConfig(fs.config)
 	if err != nil {
 		return err
 	}
 	defer db.Close()
-	if err := db.DeleteUser(args[0]); err != nil {
+	if err := db.DeleteUser(fs.positional[0]); err != nil {
 		return fmt.Errorf("deleting user: %w", err)
 	}
-	fmt.Fprintf(os.Stdout, "deleted user %q\n", args[0])
+	fmt.Fprintf(os.Stdout, "deleted user %q\n", fs.positional[0])
 	return nil
 }
 
 func userResetTOTP(args []string) error {
-	if len(args) != 1 {
-		return fmt.Errorf("usage: ferry user reset-totp <name>")
+	fs := parseUserFlags(args)
+	if len(fs.positional) != 1 {
+		return fmt.Errorf("usage: ferry user reset-totp <name> [--config FILE]")
 	}
-	db, _, err := openDBForCLI(nil)
+	name := fs.positional[0]
+	db, err := openDBForCLIConfig(fs.config)
 	if err != nil {
 		return err
 	}
 	defer db.Close()
-	u, err := db.GetUserByUsername(args[0])
+	u, err := db.GetUserByUsername(name)
 	if err != nil {
-		return fmt.Errorf("no such user %q", args[0])
+		return fmt.Errorf("no such user %q", name)
 	}
 	if err := db.ResetTOTP(u.ID); err != nil {
 		return err
 	}
-	fmt.Fprintf(os.Stdout, "TOTP reset for %q\n", args[0])
+	fmt.Fprintf(os.Stdout, "TOTP reset for %q\n", name)
 	return nil
 }

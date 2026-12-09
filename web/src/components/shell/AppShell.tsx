@@ -1,16 +1,18 @@
-import { useState } from 'react'
+import { Suspense, lazy, useState } from 'react'
 import { Panel, PanelGroup, PanelResizeHandle } from 'react-resizable-panels'
 import { ActivityRail, type RailSection } from './ActivityRail'
 import { Sidebar } from './Sidebar'
 import { TabBar } from './TabBar'
 import { StatusBar } from './StatusBar'
 import { FileBrowser } from '@/components/files/FileBrowser'
-import { EditorPane } from '@/components/editor/EditorPane'
-import { PreviewPane } from '@/components/files/PreviewPane'
 import { TerminalPane } from '@/components/terminal/TerminalPane'
-import { CommandPalette } from '@/components/palette/CommandPalette'
-import { SettingsPanel } from '@/components/settings/SettingsPanel'
 import { UploadTray } from '@/components/upload/UploadTray'
+
+const EditorPane = lazy(() => import('@/components/editor/EditorPane').then((m) => ({ default: m.EditorPane })))
+const PreviewPane = lazy(() => import('@/components/files/PreviewPane').then((m) => ({ default: m.PreviewPane })))
+const CommandPalette = lazy(() => import('@/components/palette/CommandPalette').then((m) => ({ default: m.CommandPalette })))
+const SettingsPanel = lazy(() => import('@/components/settings/SettingsPanel').then((m) => ({ default: m.SettingsPanel })))
+
 import { useFsStore } from '@/store/fs'
 import { useTabsStore } from '@/store/tabs'
 import { useUiStore } from '@/store/ui'
@@ -44,8 +46,16 @@ export function AppShell() {
                 {tabs.map((t) => (
                   <div key={t.id} className={t.id === activeTab?.id ? 'h-full' : 'hidden'}>
                     {t.kind === 'files' && <FileBrowser />}
-                    {t.kind === 'editor' && <EditorPane path={t.path} tabId={t.id} />}
-                    {t.kind === 'preview' && <PreviewPane path={t.path} />}
+                    {t.kind === 'editor' && (
+                      <Suspense fallback={null}>
+                        <EditorPane path={t.path} tabId={t.id} />
+                      </Suspense>
+                    )}
+                    {t.kind === 'preview' && (
+                      <Suspense fallback={null}>
+                        <PreviewPane path={t.path} />
+                      </Suspense>
+                    )}
                   </div>
                 ))}
               </div>
@@ -62,8 +72,14 @@ export function AppShell() {
         </div>
       </div>
       <StatusBar path={path} selectionCount={selection.size} free={disk?.free ?? null} onPalette={() => setPaletteOpen(true)} />
-      <CommandPalette />
-      {settingsOpen && <SettingsPanel onClose={() => setSettingsOpen(false)} />}
+      <Suspense fallback={null}>
+        <CommandPalette />
+      </Suspense>
+      {settingsOpen && (
+        <Suspense fallback={null}>
+          <SettingsPanel onClose={() => setSettingsOpen(false)} />
+        </Suspense>
+      )}
       <UploadTray />
     </div>
   )

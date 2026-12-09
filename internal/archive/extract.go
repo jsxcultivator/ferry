@@ -288,7 +288,7 @@ func extractTarStream(fs *fsx.FS, r io.Reader, destRel, conflict string, g Guard
 				return err
 			}
 			continue
-		case tar.TypeReg, tar.TypeRegA:
+		case tar.TypeReg:
 			// fall through to file handling below
 		default:
 			continue // guard: skip symlink/hardlink/device/fifo entries

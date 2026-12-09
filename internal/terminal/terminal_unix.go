@@ -78,7 +78,6 @@ type session struct {
 	connGen      uint64
 	lastDetachAt time.Time
 	exitCode     *int
-	killedAt     time.Time
 	removeAt     time.Time
 }
 

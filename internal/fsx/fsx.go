@@ -5,8 +5,8 @@ import (
 	"io/fs"
 	"os"
 	"path"
-	"sort"
 	"strings"
+	"time"
 
 	"github.com/jsxcultivator/ferry/internal/apierr"
 )
@@ -191,27 +191,80 @@ type ListResult struct {
 const listHardCap = 200000
 
 // List lists a directory's entries, sorted dirs-first by the requested key,
-// then paginated.
+// then paginated. The expensive per-entry work (owner/group name lookup,
+// access(2) readable/writable probing, symlink target classification) is
+// only done for the page slice actually returned; the full-directory
+// lstat+sort pass is cached process-wide for a few seconds per
+// (root, dir, hidden, sort, order) so paging through a large directory
+// doesn't re-walk and re-sort it on every request.
 func (f *FS) List(virt string, hidden bool, sortKey, order string, offset, limit int) (*ListResult, error) {
 	rel, cv, err := CleanVirtual(virt)
 	if err != nil {
 		return nil, err
 	}
-	fi, err := f.root.Lstat(rel)
+	dirFi, err := f.root.Lstat(rel)
 	if err != nil {
 		return nil, f.wrapErr(err)
 	}
-	if !fi.IsDir() {
+	if !dirFi.IsDir() {
 		return nil, apierr.New(apierr.NotADirectory, "not a directory")
 	}
+
+	cacheKey := listCacheKey{rootDir: f.rootDir, relDir: rel, hidden: hidden, sort: sortKey, order: order}
+	lites, openErr := f.cachedLiteList(cacheKey, dirFi.ModTime(), rel, cv, hidden)
+	if openErr != nil {
+		return nil, f.wrapErr(openErr)
+	}
+
+	total := len(lites)
+	if offset < 0 {
+		offset = 0
+	}
+	if limit <= 0 || limit > 2000 {
+		limit = 500
+	}
+	end := offset + limit
+	if offset > total {
+		offset = total
+	}
+	if end > total {
+		end = total
+	}
+	pageLite := lites[offset:end]
+
+	entries := make([]Entry, 0, len(pageLite))
+	for _, le := range pageLite {
+		e, eerr := f.buildEntry(le.relPath, le.virtPath)
+		if eerr != nil {
+			continue // entry vanished/unreadable since the lite pass; skip it
+		}
+		entries = append(entries, e)
+	}
+
+	var parent *string
+	if cv != "/" {
+		p := VirtualDir(cv)
+		parent = &p
+	}
+
+	return &ListResult{Path: cv, Entries: entries, Total: total, Offset: offset, Limit: limit, Parent: parent, Truncated: listCacheTruncated(cacheKey)}, nil
+}
+
+// cachedLiteList returns the sorted lite listing for key, computing and
+// caching it if there's no fresh entry for dirMtime.
+func (f *FS) cachedLiteList(key listCacheKey, dirMtime time.Time, rel, cv string, hidden bool) ([]liteEntry, error) {
+	if cached, hit := listCacheGet(key, dirMtime); hit {
+		return cached, nil
+	}
+
 	d, err := f.root.Open(rel)
 	if err != nil {
-		return nil, f.wrapErr(err)
+		return nil, err
 	}
 	defer d.Close()
 
-	var all []Entry
-	truncated := false
+	var all []liteEntry
+	var truncated bool
 	for {
 		names, derr := d.ReadDir(4096)
 		for _, de := range names {
@@ -229,11 +282,11 @@ func (f *FS) List(virt string, hidden bool, sortKey, order string, offset, limit
 			} else {
 				childVirt = cv + "/" + name
 			}
-			ent, eerr := f.buildEntry(childRel, childVirt)
-			if eerr != nil {
-				continue // entry vanished/unreadable mid-listing; skip it
+			fi, ferr := f.root.Lstat(childRel)
+			if ferr != nil {
+				continue // vanished mid-listing; skip it
 			}
-			all = append(all, ent)
+			all = append(all, newLiteEntry(fi, childRel, childVirt))
 			if len(all) >= listHardCap {
 				truncated = true
 				break
@@ -244,59 +297,34 @@ func (f *FS) List(virt string, hidden bool, sortKey, order string, offset, limit
 		}
 	}
 
-	sortEntries(all, sortKey, order)
-
-	total := len(all)
-	if offset < 0 {
-		offset = 0
-	}
-	if limit <= 0 || limit > 2000 {
-		limit = 500
-	}
-	end := offset + limit
-	if offset > total {
-		offset = total
-	}
-	if end > total {
-		end = total
-	}
-	page := all[offset:end]
-
-	var parent *string
-	if cv != "/" {
-		p := VirtualDir(cv)
-		parent = &p
-	}
-
-	return &ListResult{Path: cv, Entries: page, Total: total, Offset: offset, Limit: limit, Parent: parent, Truncated: truncated}, nil
+	sortLiteEntries(all, key.sort, key.order)
+	listCacheSet(key, dirMtime, all, truncated)
+	return all, nil
 }
 
-func sortEntries(entries []Entry, key, order string) {
-	desc := order == "desc"
-	less := func(i, j int) bool {
-		a, b := entries[i], entries[j]
-		aDir := a.Type == "dir"
-		bDir := b.Type == "dir"
-		if aDir != bDir {
-			return aDir // dirs first regardless of key/order
-		}
-		var cmp bool
-		switch key {
-		case "size":
-			cmp = a.Size < b.Size
-		case "mtime":
-			cmp = a.Mtime.Before(b.Mtime)
-		case "type":
-			cmp = a.Type < b.Type
-		default:
-			cmp = strings.ToLower(a.Name) < strings.ToLower(b.Name)
-		}
-		if desc {
-			return !cmp && a.Name != b.Name
-		}
-		return cmp
+// cmpInt64 and cmpTime below are the ordering primitives shared by
+// sortLiteEntries (listcache.go), which drives GET /api/fs/list ordering.
+
+func cmpInt64(a, b int64) int {
+	switch {
+	case a < b:
+		return -1
+	case a > b:
+		return 1
+	default:
+		return 0
 	}
-	sort.SliceStable(entries, less)
+}
+
+func cmpTime(a, b time.Time) int {
+	switch {
+	case a.Before(b):
+		return -1
+	case a.After(b):
+		return 1
+	default:
+		return 0
+	}
 }
 
 // Mkdir creates a directory. Returns apierr.Exists on collision.

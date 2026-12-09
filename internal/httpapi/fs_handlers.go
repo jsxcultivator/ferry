@@ -353,8 +353,6 @@ func (a *App) handleFSDownload(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-var textPreviewTypes = map[string]bool{".svg": true, ".html": true, ".htm": true, ".xml": true}
-
 func previewContentType(name string) string {
 	ext := strings.ToLower(pathExt(name))
 	switch ext {

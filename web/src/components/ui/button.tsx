@@ -7,7 +7,7 @@ type Size = 'sm' | 'md' | 'icon'
 const variantClass: Record<Variant, string> = {
   default: 'bg-well text-ink hover:bg-rule',
   ghost: 'bg-transparent text-ink-2 hover:bg-well hover:text-ink',
-  primary: 'bg-signal text-white hover:opacity-90',
+  primary: 'bg-ink text-on-ink hover:opacity-90',
   danger: 'bg-transparent text-danger hover:bg-well',
 }
 const sizeClass: Record<Size, string> = {

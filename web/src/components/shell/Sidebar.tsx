@@ -190,7 +190,7 @@ export function Sidebar({
       {disk && usedPct !== null && (
         <div className="border-t border-rule px-3 py-2">
           <div className="mb-1 flex justify-between text-[11.5px] text-ink-3">
-            <span>disk</span>
+            <span>Disk</span>
             <span>{usedPct}% · {formatBytes(disk.free)} free</span>
           </div>
           <div className="h-1 rounded-full bg-well">

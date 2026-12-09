@@ -6,6 +6,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 
@@ -144,8 +145,43 @@ func (f *FS) Search(ctx context.Context, dir, q string, hidden, content bool, li
 	}
 
 	_ = walk(rel, cv)
+	sortSearchResults(out.Results)
 	out.Elapsed = time.Since(start)
 	return out, nil
+}
+
+// sortSearchResults orders search hits the same way directory listings are
+// ordered (sortEntries): directories first, then natural (case-insensitive,
+// numeric-aware) name order, so "file_2" sorts before "file_10" here too.
+// The walk order is otherwise directory-traversal order, which isn't
+// meaningful to users.
+func sortSearchResults(results []SearchResult) {
+	entries := make([]Entry, len(results))
+	for i, r := range results {
+		entries[i] = r.Entry
+	}
+	order := make([]int, len(results))
+	for i := range order {
+		order[i] = i
+	}
+	// Reuse sortEntries' ordering rules by sorting a parallel index slice
+	// against the same comparator it uses internally (name, ascending).
+	sort.SliceStable(order, func(i, j int) bool {
+		a, b := entries[order[i]], entries[order[j]]
+		aDir, bDir := a.Type == "dir", b.Type == "dir"
+		if aDir != bDir {
+			return aDir
+		}
+		if c := naturalCompareFold(a.Name, b.Name); c != 0 {
+			return c < 0
+		}
+		return a.Name < b.Name
+	})
+	sorted := make([]SearchResult, len(results))
+	for i, j := range order {
+		sorted[i] = results[j]
+	}
+	copy(results, sorted)
 }
 
 // grepFile returns the first line of f matching q (case-insensitive

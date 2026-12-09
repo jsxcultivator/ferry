@@ -14,7 +14,7 @@ export function StatusBar({ path, selectionCount, free, onPalette }: { path: str
 
   return (
     <div className="flex h-6 items-center justify-between border-t border-rule bg-shelf px-3 text-[11.5px] text-ink-2">
-      <div className="font-mono-ferry flex items-center gap-1 truncate">
+      <div className="font-ui tabular-nums flex items-center gap-1 truncate">
         {facts.map((f, i) => (
           <span key={i} className="flex items-center gap-1">
             {i > 0 && <span className="text-ink-3">·</span>}

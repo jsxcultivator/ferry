@@ -107,3 +107,4 @@ func genBytes(n int) ([]byte, error) {
 }
 
 var _ = hex.EncodeToString
+var _ = genBytes

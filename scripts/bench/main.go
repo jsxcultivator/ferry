@@ -43,6 +43,7 @@ func newClient(base, user, pass string) (*client, error) {
 	body, _ := json.Marshal(map[string]string{"username": user, "password": pass})
 	req, _ := http.NewRequest("POST", base+"/api/auth/login", bytes.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Origin", base)
 	resp, err := hc.Do(req)
 	if err != nil {
 		return nil, err
@@ -68,6 +69,7 @@ func (c *client) do(method, path string, body io.Reader, extra func(*http.Reques
 	if method != "GET" && method != "HEAD" {
 		req.Header.Set("X-Ferry-CSRF", c.csrf)
 	}
+	req.Header.Set("Origin", c.base)
 	if extra != nil {
 		extra(req)
 	}
@@ -85,8 +87,11 @@ func timeit(name string, fn func() error) {
 	fmt.Printf("%-32s %v\n", name, elapsed)
 }
 
-func benchList(c *client, dir string) error {
-	resp, err := c.do("GET", "/api/fs/list?path="+dir+"&limit=2000", nil, nil)
+// benchListPage measures listing a single page at the given offset, used to
+// separately report first-page (cold, pays for the lstat+sort pass) vs.
+// subsequent-page (served from the process-wide lite-listing cache) latency.
+func benchListPage(c *client, dir string, offset int) error {
+	resp, err := c.do("GET", fmt.Sprintf("/api/fs/list?path=%s&limit=500&offset=%d", dir, offset), nil, nil)
 	if err != nil {
 		return err
 	}
@@ -98,8 +103,7 @@ func benchList(c *client, dir string) error {
 	return nil
 }
 
-func benchUpload(c *client, dir string, size int64) error {
-	name := fmt.Sprintf("bench-upload-%d.bin", time.Now().UnixNano())
+func benchUpload(c *client, dir, name string, size int64) error {
 	initBody, _ := json.Marshal(map[string]any{"dir": dir, "name": name, "size": size, "conflict": "overwrite"})
 	resp, err := c.do("POST", "/api/uploads", bytes.NewReader(initBody), func(r *http.Request) { r.Header.Set("Content-Type", "application/json") })
 	if err != nil {
@@ -233,10 +237,12 @@ func main() {
 
 	fmt.Printf("Ferry benchmark against %s\n\n", base)
 
-	timeit(fmt.Sprintf("list %s", *listDir), func() error { return benchList(c, *listDir) })
+	timeit(fmt.Sprintf("list %s (first page, cold)", *listDir), func() error { return benchListPage(c, *listDir, 0) })
+	timeit(fmt.Sprintf("list %s (2nd page, cached)", *listDir), func() error { return benchListPage(c, *listDir, 500) })
+	timeit(fmt.Sprintf("list %s (3rd page, cached)", *listDir), func() error { return benchListPage(c, *listDir, 1000) })
 
 	uploadPath := strings.TrimRight(*uploadDir, "/") + "/bench-upload.bin"
-	timeit(fmt.Sprintf("upload %d bytes", *size), func() error { return benchUpload(c, *uploadDir, *size) })
+	timeit(fmt.Sprintf("upload %d bytes", *size), func() error { return benchUpload(c, *uploadDir, "bench-upload.bin", *size) })
 	timeit(fmt.Sprintf("download %d bytes", *size), func() error { return benchDownload(c, uploadPath) })
 	timeit(fmt.Sprintf("open %d terminal sessions", *sessions), func() error { return benchTerminals(c, *sessions) })
 }

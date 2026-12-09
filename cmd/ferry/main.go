@@ -44,11 +44,11 @@ func main() {
 func usage() {
 	fmt.Fprint(os.Stderr, `Usage:
   ferry serve [--config FILE]
-  ferry user add <name> [--admin] [--root DIR] [--no-terminal] [--read-only] [--password-stdin]
-  ferry user passwd <name> [--password-stdin]
-  ferry user list
-  ferry user del <name>
-  ferry user reset-totp <name>
+  ferry user add <name> [--admin] [--root DIR] [--no-terminal] [--read-only] [--password-stdin] [--config FILE]
+  ferry user passwd <name> [--password-stdin] [--config FILE]
+  ferry user list [--config FILE]
+  ferry user del <name> [--config FILE]
+  ferry user reset-totp <name> [--config FILE]
   ferry backup <dest.db> [--config FILE]
   ferry healthcheck [--addr host:port]
   ferry version

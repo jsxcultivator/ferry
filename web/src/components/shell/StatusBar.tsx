@@ -84,8 +84,11 @@ export function StatusBar({
             <span className={terminalCount > 0 ? 'text-ok' : 'text-ink-3'}>{terminalCount}</span>
           </button>
         )}
-        <button onClick={onPalette} className="shrink-0 rounded px-1.5 py-0.5 text-ink-3 hover:bg-well hover:text-ink" title="Command palette">
-          {modKeyLabel()}K
+        <button onClick={onPalette} className="shrink-0 flex items-center gap-1 rounded px-1.5 py-0.5 text-ink-3 hover:bg-well hover:text-ink" title="Command palette">
+          <kbd className="font-mono-ferry rounded border border-rule bg-well px-1 py-px text-[10.5px] leading-tight text-ink-2">
+            {modKeyLabel()}
+          </kbd>
+          <kbd className="font-mono-ferry rounded border border-rule bg-well px-1 py-px text-[10.5px] leading-tight text-ink-2">K</kbd>
         </button>
       </div>
     </div>

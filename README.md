@@ -24,18 +24,26 @@ full goals/non-goals list.
 - xterm.js terminal over WebSocket, backed by a real PTY — **this is
   genuine shell access as the `ferry` process user, not a sandbox**. See
   `SECURITY.md` before you enable it for anyone but yourself.
-- Session auth with Argon2id password hashing, optional TOTP 2FA, per-IP
-  and per-username login lockout.
+- Session auth with Argon2id password hashing and optional TOTP 2FA.
+  Login attempts and 2FA codes are rate-limited per IP and per user.
 - Multiple users, each with their own filesystem root, read-only flag, and
   terminal permission.
 
 ## Screenshots
 
-_(placeholders — add real screenshots under `docs/screenshots/`)_
+![File browser with the terminal panel open](docs/screenshots/desktop-light.png)
 
-- `docs/screenshots/browser.png` — file browser
-- `docs/screenshots/editor.png` — Monaco editor
-- `docs/screenshots/terminal.png` — terminal
+| | |
+|---|---|
+| ![Editor](docs/screenshots/editor.png) | ![Dark mode](docs/screenshots/desktop-dark.png) |
+| ![Grid view with image thumbnails](docs/screenshots/files-grid.png) | ![Sign in](docs/screenshots/login.png) |
+
+On phones, the file list and the terminal get their own layouts. The terminal adds a row of keys for Esc, Tab, Ctrl, Alt and the arrows.
+
+<p>
+  <img src="docs/screenshots/mobile-files.png" width="260" alt="Mobile file list">
+  <img src="docs/screenshots/mobile-terminal.png" width="260" alt="Mobile terminal with key strip">
+</p>
 
 ## Quick install
 

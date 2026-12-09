@@ -9,6 +9,7 @@ export function UploadTray() {
   const retry = useUploadStore((s) => s.retry)
   const cancel = useUploadStore((s) => s.cancel)
   const clearFinished = useUploadStore((s) => s.clearFinished)
+  const resolveConflict = useUploadStore((s) => s.resolveConflict)
 
   if (items.length === 0) return null
 
@@ -16,6 +17,7 @@ export function UploadTray() {
   const totalBytes = items.reduce((a, i) => a + i.size, 0)
   const doneBytes = items.reduce((a, i) => a + i.offset, 0)
   const overallPct = totalBytes > 0 ? Math.round((doneBytes / totalBytes) * 100) : 0
+  const conflicts = items.filter((i) => i.status === 'conflict')
 
   return (
     <div className="fixed bottom-4 right-4 z-40 w-80 overflow-hidden rounded-lg border border-rule bg-paper shadow-[var(--shadow-float)]">
@@ -39,6 +41,26 @@ export function UploadTray() {
           />
         </div>
       </div>
+      {conflicts.length > 0 && (
+        <div className="border-b border-rule bg-paper px-3 py-2.5" role="alertdialog" aria-label="Name conflict">
+          <p className="text-[12.5px] text-ink">
+            {conflicts.length === 1
+              ? `${conflicts[0].relPath} already exists in this folder.`
+              : `${conflicts.length} files already exist in this folder.`}
+          </p>
+          <div className="mt-2 flex gap-1.5">
+            <button className="rounded border border-rule px-2 py-1 text-[12px] hover:bg-well active:scale-[.97]" onClick={() => resolveConflict('skip', true)}>
+              Skip
+            </button>
+            <button className="rounded border border-rule px-2 py-1 text-[12px] hover:bg-well active:scale-[.97]" onClick={() => resolveConflict('rename', true)}>
+              Keep both
+            </button>
+            <button className="rounded bg-ink px-2 py-1 text-[12px] text-on-ink active:scale-[.97]" onClick={() => resolveConflict('overwrite', true)}>
+              Replace
+            </button>
+          </div>
+        </div>
+      )}
       {trayOpen && (
         <div className="max-h-72 overflow-y-auto">
           {items.map((i) => {
@@ -76,7 +98,9 @@ export function UploadTray() {
                       : i.status === 'done'
                         ? 'Done'
                         : i.status === 'canceled'
-                          ? 'Canceled'
+                          ? i.error === 'Skipped' ? 'Skipped' : 'Canceled'
+                          : i.status === 'conflict'
+                            ? 'Already exists'
                           : `${formatBytes(i.offset)} / ${formatBytes(i.size)}`}
                   </span>
                   {i.status === 'uploading' && <span>{formatBytes(i.speed)}/s · {formatEta(i.etaSeconds)}</span>}

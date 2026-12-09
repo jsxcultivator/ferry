@@ -1,9 +1,10 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useVirtualizer } from '@tanstack/react-virtual'
 import { ArrowDown, ArrowUp } from 'lucide-react'
 import type { Entry } from '@/lib/api'
 import { fsApi } from '@/lib/api'
 import { FileIcon } from '@/lib/file-icons'
+import { formatOwner } from '@/lib/owner-format'
 import { cn, formatBytes, formatNaturalDate } from '@/lib/utils'
 import { useFsStore, type SortKey } from '@/store/fs'
 import { usePrefsStore } from '@/store/prefs'
@@ -54,18 +55,39 @@ export function FileList({
   const compact = usePrefsStore((s) => s.compact)
 
   const parentRef = useRef<HTMLDivElement>(null)
-  const rowH = compact ? 26 : 30
+  // Mobile rows are two lines (name / size · date) with 48px+ touch targets.
+  const rowH = isMobile ? 56 : compact ? 26 : 30
   const rowVirtualizer = useVirtualizer({
     count: entries.length,
     getScrollElement: () => parentRef.current,
     estimateSize: () => rowH,
     overscan: 12,
   })
+  // Row height changes with the breakpoint or the compact pref; re-measure
+  // so rows don't overlap after a resize.
+  useEffect(() => {
+    rowVirtualizer.measure()
+  }, [rowH, rowVirtualizer])
+
+  // Infinite pagination: fetch the next page once the virtualizer's range
+  // nears the end of what's currently loaded (20k-file dirs load in 2000-row
+  // pages). Uses the unfiltered store state, since `entries` here may be a
+  // filtered/hidden-pruned view smaller than the full loaded set.
+  const storeEntries = useFsStore((s) => s.entries)
+  const storeTotal = useFsStore((s) => s.total)
+  const loadMore = useFsStore((s) => s.loadMore)
+  const virtualItems = rowVirtualizer.getVirtualItems()
+  const lastVirtualIndex = virtualItems.length ? virtualItems[virtualItems.length - 1].index : 0
+  useEffect(() => {
+    if (storeEntries.length >= storeTotal) return
+    if (lastVirtualIndex >= entries.length - 20) void loadMore()
+  }, [lastVirtualIndex, entries.length, storeEntries.length, storeTotal, loadMore])
 
   const [dropTargetPath, setDropTargetPath] = useState<string | null>(null)
   const [marquee, setMarquee] = useState<{ start: { x: number; y: number }; rect: Rect } | null>(null)
   const rowElsRef = useRef<Map<string, HTMLElement>>(new Map())
   const longPressTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const longPressTriggered = useRef(false)
 
   function openEntry(e: Entry) {
     actions.open(e)
@@ -73,7 +95,11 @@ export function FileList({
 
   function onRowPointerDown(e: React.PointerEvent, entry: Entry) {
     if (isMobile) {
-      longPressTimer.current = setTimeout(() => onEnterSelectionMode(entry), LONG_PRESS_MS)
+      longPressTriggered.current = false
+      longPressTimer.current = setTimeout(() => {
+        longPressTriggered.current = true
+        onEnterSelectionMode(entry)
+      }, LONG_PRESS_MS)
       return
     }
     if (e.button !== 0) return
@@ -86,6 +112,13 @@ export function FileList({
   }
 
   function onRowClick(e: React.MouseEvent, entry: Entry, index: number) {
+    // A completed long-press already entered selection mode for this tap;
+    // the browser still fires a trailing click on touchend, which must not
+    // also open the entry (or re-toggle the row it just long-pressed).
+    if (isMobile && longPressTriggered.current) {
+      longPressTriggered.current = false
+      return
+    }
     if (isMobile && !selectionMode) {
       openEntry(entry)
       return
@@ -118,6 +151,11 @@ export function FileList({
   function onContainerMouseDown(e: React.MouseEvent) {
     if (isMobile || e.button !== 0) return
     if ((e.target as HTMLElement).closest('[data-row]')) return
+    // React portals (context menu, dropdowns) bubble through the React tree
+    // but are NOT real DOM descendants of this container. Ignore anything
+    // whose real DOM target isn't actually inside us, or an open menu click
+    // gets misread as "click on empty space" and wipes the selection.
+    if (!(e.currentTarget as HTMLElement).contains(e.target as Node)) return
     const containerRect = (e.currentTarget as HTMLElement).getBoundingClientRect()
     const start = { x: e.clientX - containerRect.left, y: e.clientY - containerRect.top }
     setMarquee({ start, rect: { x: start.x, y: start.y, w: 0, h: 0 } })
@@ -206,11 +244,15 @@ export function FileList({
               const selected = selection.has(entry.path)
               const isCursor = cursor === entry.path
               const isRenaming = renaming === entry.path
-              return (
-                <ContextMenu key={entry.path}>
-                  <ContextMenuTrigger asChild>
-                    <div
-                      data-row
+              // Radix's ContextMenuTrigger implements its own ~700ms
+              // touch-long-press-to-open-menu handling internally, which
+              // races our selection-mode long-press timer on the same
+              // pointer events and swallows them. Mobile never shows the
+              // context menu content anyway (see below), so skip the
+              // trigger/portal machinery entirely there.
+              const row = (
+                <div
+                  data-row
                       ref={(el) => { if (el) rowElsRef.current.set(entry.path, el); else rowElsRef.current.delete(entry.path) }}
                       role="option"
                       aria-selected={selected}
@@ -248,7 +290,7 @@ export function FileList({
                       style={{ position: 'absolute', top: 0, left: 0, width: '100%', height: vi.size, transform: `translateY(${vi.start}px)` }}
                       className={cn(
                         'flex items-center px-3 text-[13px]',
-                        isMobile ? 'min-h-[48px] flex-col items-start justify-center gap-0.5 py-1.5 border-b border-rule' : '',
+                        isMobile ? 'flex-col items-start justify-center gap-0.5 border-b border-rule' : '',
                         selected ? 'bg-ink text-on-ink' : 'text-ink hover:bg-well',
                         dropTargetPath === entry.path && 'outline-dashed outline-2 outline-signal outline-offset-[-2px] bg-signal/[0.04]',
                       )}
@@ -292,8 +334,11 @@ export function FileList({
                               {entry.mode_str}
                             </span>
                             {showOwner && (
-                              <span className={cn('hidden min-[1100px]:inline w-32 shrink-0 text-right truncate', selected ? 'text-on-ink' : 'text-ink-2')}>
-                                {entry.owner || '—'}:{entry.group || '—'}
+                              <span
+                                className={cn('hidden min-[1100px]:inline w-32 shrink-0 text-right truncate', selected ? 'text-on-ink' : 'text-ink-2')}
+                                title={formatOwner(entry).title}
+                              >
+                                {formatOwner(entry).text}
                               </span>
                             )}
                           </>
@@ -301,12 +346,18 @@ export function FileList({
                       </div>
                       {isMobile && (
                         <span className={cn('text-[11.5px] tabular-nums', selected ? 'text-on-ink' : 'text-ink-2')}>
-                          {entry.type === 'dir' ? '—' : formatBytes(entry.size)} · {formatNaturalDate(entry.mtime)}
+                          {entry.type === 'dir' ? 'Folder' : formatBytes(entry.size)} · {formatNaturalDate(entry.mtime)}
                         </span>
                       )}
                     </div>
-                  </ContextMenuTrigger>
-                  {!isMobile && <EntryContextMenuItems entry={entry} actions={actions} />}
+                  )
+
+              return isMobile ? (
+                <div key={entry.path}>{row}</div>
+              ) : (
+                <ContextMenu key={entry.path}>
+                  <ContextMenuTrigger asChild>{row}</ContextMenuTrigger>
+                  <EntryContextMenuItems entry={entry} actions={actions} />
                 </ContextMenu>
               )
             })}

@@ -4,7 +4,7 @@ Ferry is a self-hosted, browser-based file manager for Linux servers. It has a f
 
 ## Goals and non-goals
 
-Goals: reliable file management, a good editor and terminal, a secure default posture, a small footprint (idle RSS under about 30 MB), and installation in minutes.
+Goals: reliable file management, a good editor and terminal, a secure default posture, a small footprint (about 80 MB idle RSS on linux/amd64, measured in BENCHMARKS.md), and installation in minutes.
 
 Non-goals: hosting, DNS, mail, databases, billing and monitoring dashboards. The server panel shows six facts and nothing more.
 

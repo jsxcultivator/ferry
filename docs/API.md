@@ -41,7 +41,7 @@ This document is the contract between the Go backend and the React frontend. Bot
   - `200 {"totp_required":true, "challenge":"<opaque, 5 min>"}` when 2FA is enabled (no cookie yet)
   - `401 unauthorized` with generic message "Incorrect username or password."
   - `429 rate_limited`
-- `POST /api/auth/totp` `{challenge, code}` → same as successful login
+- `POST /api/auth/totp` `{challenge, code}` → same as successful login. A wrong code returns `401` and keeps the challenge, which dies after 5 attempts or 5 minutes. Failures are also rate-limited per user and per IP (`429` with `Retry-After`), and a fresh password login does not reset that limit.
 - `POST /api/auth/logout` → `204`, revokes the current session
 - `GET /api/auth/me` → `{"user":User, "csrf":"...", "capabilities":{"terminal":bool, "chown":bool}, "server":{"version":"...","hostname":"..."}}`
   - `User = {id, username, is_admin, can_terminal, read_only, totp_enabled, root_label}`. `root_label` is a display name for the root, for example `"/srv"` for admins, or `"home"`.
@@ -121,4 +121,4 @@ All endpoints return `403 disabled` if `FERRY_TERMINAL=false` or the user lacks 
 - `GET /api/system` → `{"hostname","os":"Ubuntu 24.04.1 LTS","kernel","arch","version","go_version","started_at","process":{"uid","gid","user","groups":[...]},"root_label","disk":{total,free,used}}`
 
 ## Read-only users
-If `user.read_only`, every mutating fs/editor/upload endpoint returns `403 forbidden`.
+If `user.read_only`, every mutating fs/editor/upload endpoint returns `403 forbidden`. Read-only users also never get a terminal, even when `can_terminal` is set: a shell would bypass the restriction. Terminal endpoints return `403 disabled` and `capabilities.terminal` is `false`.

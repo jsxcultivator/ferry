@@ -69,8 +69,16 @@ html.dark {
   --color-warn: var(--warn);
 }
 
-* {
-  border-color: var(--rule);
+/* NOTE: must live in @layer base, not bare CSS: Tailwind v4 wraps utilities
+   (border-transparent, border-signal, etc.) in @layer utilities, and
+   unlayered rules always beat layered ones regardless of selector
+   specificity. A bare `* { border-color }` here silently overrides every
+   border-color utility app-wide (this broke the path bar's "no border at
+   rest" look — see DESIGN.md path-bar signature). */
+@layer base {
+  * {
+    border-color: var(--rule);
+  }
 }
 
 html,

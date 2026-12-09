@@ -148,7 +148,11 @@ export function PathBar({ path, onNavigate }: { path: string; onNavigate: (path:
     )
   }
 
-  const plan = collapseCrumbs(path, 2)
+  // Fold the middle crumbs only when the full path would not fit. Rough
+  // budget: viewport minus rail, sidebar and toolbar buttons, at ~8px per
+  // JetBrains Mono character at 13px.
+  const budgetChars = typeof window === 'undefined' ? 60 : Math.floor((window.innerWidth - 300 - 360) / 8.2)
+  const plan = path.length <= budgetChars ? collapseCrumbs(path, Number.MAX_SAFE_INTEGER) : collapseCrumbs(path, 2)
   const lastIndex = plan.tail.length ? plan.tail[plan.tail.length - 1].index : plan.head[plan.head.length - 1]?.index
 
   if (isMobile && !mobileExpanded) {

@@ -57,10 +57,10 @@ export function Toolbar({
 
   return (
     <div className="flex h-10 shrink-0 items-center gap-1 border-b border-rule px-2">
-      <Tooltip label="Back"><button onClick={onBack} disabled={!canBack} className={iconBtn}><ChevronLeft size={14} /></button></Tooltip>
-      <Tooltip label="Forward"><button onClick={onForward} disabled={!canForward} className={iconBtn}><ChevronRight size={14} /></button></Tooltip>
-      <Tooltip label="Up"><button onClick={onUp} className={iconBtn}><ChevronUp size={14} /></button></Tooltip>
-      <Tooltip label="Refresh"><button onClick={onRefresh} className={iconBtn}><RefreshCw size={13} /></button></Tooltip>
+      <Tooltip label="Back"><button onClick={onBack} disabled={!canBack} className={iconBtn} aria-label="Back"><ChevronLeft size={14} /></button></Tooltip>
+      <Tooltip label="Forward"><button onClick={onForward} disabled={!canForward} className={iconBtn} aria-label="Forward"><ChevronRight size={14} /></button></Tooltip>
+      <Tooltip label="Up"><button onClick={onUp} className={iconBtn} aria-label="Up one folder"><ChevronUp size={14} /></button></Tooltip>
+      <Tooltip label="Refresh"><button onClick={onRefresh} className={iconBtn} aria-label="Refresh"><RefreshCw size={13} /></button></Tooltip>
 
       <PathBar path={path} onNavigate={onNavigate} />
 
@@ -97,13 +97,13 @@ export function Toolbar({
       <div className="mx-1 h-4 w-px bg-rule" />
 
       <Tooltip label="List view">
-        <button onClick={() => onViewChange('list')} className={cn(iconBtn, view === 'list' && 'text-ink')}><ListIcon size={14} /></button>
+        <button onClick={() => onViewChange('list')} className={cn(iconBtn, view === 'list' && 'text-ink')} aria-label="List view" aria-pressed={view === 'list'}><ListIcon size={14} /></button>
       </Tooltip>
       <Tooltip label="Grid view">
-        <button onClick={() => onViewChange('grid')} className={cn(iconBtn, view === 'grid' && 'text-ink')}><Grid2x2 size={14} /></button>
+        <button onClick={() => onViewChange('grid')} className={cn(iconBtn, view === 'grid' && 'text-ink')} aria-label="Grid view" aria-pressed={view === 'grid'}><Grid2x2 size={14} /></button>
       </Tooltip>
       <Tooltip label={showHidden ? 'Hide hidden files' : 'Show hidden files'}>
-        <button onClick={onToggleHidden} className={cn(iconBtn, showHidden && 'text-ink')}>
+        <button onClick={onToggleHidden} className={cn(iconBtn, showHidden && 'text-ink')} aria-label="Show hidden files" aria-pressed={showHidden}>
           {showHidden ? <Eye size={14} /> : <EyeOff size={14} />}
         </button>
       </Tooltip>

@@ -129,21 +129,29 @@ func loadFile(path string) (envMap, error) {
 	defer f.Close()
 	out := envMap{}
 	sc := bufio.NewScanner(f)
+	lineNo := 0
 	for sc.Scan() {
+		lineNo++
 		line := strings.TrimSpace(sc.Text())
 		if line == "" || strings.HasPrefix(line, "#") {
 			continue
 		}
 		eq := strings.IndexByte(line, '=')
 		if eq < 0 {
-			continue
+			return nil, fmt.Errorf("line %d: invalid syntax, expected KEY=VALUE: %q", lineNo, line)
 		}
 		key := strings.TrimSpace(line[:eq])
+		if key == "" {
+			return nil, fmt.Errorf("line %d: empty key: %q", lineNo, line)
+		}
 		val := strings.TrimSpace(line[eq+1:])
 		val = strings.Trim(val, `"`)
 		out[key] = val
 	}
-	return out, sc.Err()
+	if err := sc.Err(); err != nil {
+		return nil, err
+	}
+	return out, nil
 }
 
 // Load builds a Config from defaults, then the optional file, then the real
@@ -331,6 +339,9 @@ func parseBool(v string, def bool) bool {
 func (c *Config) Validate() error {
 	if c.Addr == "" {
 		return fmt.Errorf("FERRY_ADDR must not be empty")
+	}
+	if _, _, err := net.SplitHostPort(c.Addr); err != nil {
+		return fmt.Errorf("FERRY_ADDR invalid %q: %w", c.Addr, err)
 	}
 	if c.Root == "" {
 		return fmt.Errorf("FERRY_ROOT must not be empty")

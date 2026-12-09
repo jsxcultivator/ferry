@@ -15,6 +15,7 @@ interface FsState {
   entries: Entry[]
   total: number
   loading: boolean
+  loadingMore: boolean
   error: string | null
   selection: Set<string>
   anchor: string | null
@@ -29,6 +30,7 @@ interface FsState {
 
   navigate: (path: string, opts?: { push?: boolean }) => Promise<void>
   refresh: () => Promise<void>
+  loadMore: () => Promise<void>
   back: () => void
   forward: () => void
   up: () => void
@@ -41,11 +43,14 @@ interface FsState {
   setSort: (key: SortKey) => void
 }
 
+const PAGE_SIZE = 2000
+
 export const useFsStore = create<FsState>((set, get) => ({
   path: '/',
   entries: [],
   total: 0,
   loading: false,
+  loadingMore: false,
   error: null,
   selection: new Set(),
   anchor: null,
@@ -64,7 +69,7 @@ export const useFsStore = create<FsState>((set, get) => ({
     const { sort, order } = get()
     set({ loading: true, error: null, filter: '' })
     try {
-      const res = await fsApi.list({ path, hidden: true, sort, order, offset: 0, limit: 2000 })
+      const res = await fsApi.list({ path, hidden: true, sort, order, offset: 0, limit: PAGE_SIZE })
       set((s) => ({
         path: res.path,
         entries: res.entries,
@@ -83,12 +88,30 @@ export const useFsStore = create<FsState>((set, get) => ({
   },
 
   refresh: async () => {
-    const { path, sort, order } = get()
+    const { path, sort, order, entries } = get()
     try {
-      const res = await fsApi.list({ path, hidden: true, sort, order, offset: 0, limit: 2000 })
+      // Preserve however many pages were already loaded, instead of
+      // silently truncating a 20k-entry directory back to one page.
+      const limit = Math.max(PAGE_SIZE, entries.length)
+      const res = await fsApi.list({ path, hidden: true, sort, order, offset: 0, limit })
       set({ entries: res.entries, total: res.total })
     } catch (e) {
       set({ error: e instanceof Error ? e.message : 'Could not refresh this folder.' })
+    }
+  },
+
+  // Fetches the next page and appends it, for directories bigger than one
+  // page (e.g. 20k files) so every row is reachable by scrolling.
+  loadMore: async () => {
+    const { path, sort, order, entries, total, loading, loadingMore } = get()
+    if (loading || loadingMore) return
+    if (entries.length >= total) return
+    set({ loadingMore: true })
+    try {
+      const res = await fsApi.list({ path, hidden: true, sort, order, offset: entries.length, limit: PAGE_SIZE })
+      set((s) => (s.path === path ? { entries: [...s.entries, ...res.entries], total: res.total, loadingMore: false } : { loadingMore: false }))
+    } catch {
+      set({ loadingMore: false })
     }
   },
 

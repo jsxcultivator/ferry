@@ -4,7 +4,9 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"os/user"
 	"path"
+	"strconv"
 	"strings"
 	"time"
 
@@ -129,11 +131,21 @@ func escapesRoot(p string) bool {
 	return false
 }
 
+// currentUsername names the OS identity of this process for error messages.
+// It uses the real uid (not $USER, which systemd and containers often leave
+// unset or stale) and falls back to "uid N" when there is no passwd entry.
 func currentUsername() string {
+	uid := os.Getuid()
+	if u, err := user.LookupId(strconv.Itoa(uid)); err == nil && u.Username != "" {
+		return u.Username
+	}
+	if uid >= 0 {
+		return "uid " + strconv.Itoa(uid)
+	}
 	if u := os.Getenv("USER"); u != "" {
 		return u
 	}
-	return "ferry"
+	return "the service user"
 }
 
 // Stat returns the Entry for a single virtual path, plus child_count for

@@ -7,6 +7,8 @@ import { usePrefsStore } from '@/store/prefs'
 import { useTabsStore } from '@/store/tabs'
 import { useUploadStore, collectDroppedFiles } from '@/store/upload'
 import { useUiStore } from '@/store/ui'
+import { useTerminalStore } from '@/store/terminal'
+import { useAuthStore } from '@/store/auth'
 import { bookmarksApi, recentApi } from '@/lib/api'
 import { toast } from 'sonner'
 import { Toolbar } from './Toolbar'
@@ -60,6 +62,9 @@ export function FileBrowser() {
   const openTab = useTabsStore((s) => s.open)
   const enqueueUpload = useUploadStore((s) => s.enqueue)
   const isMobile = useIsMobile()
+  const newTerminal = useTerminalStore((s) => s.newTerminal)
+  const setTerminalOpen = useUiStore((s) => s.setTerminalOpen)
+  const canTerminal = useAuthStore((s) => s.capabilities.terminal && s.user?.can_terminal) ?? false
 
   const [renaming, setRenaming] = useState<string | null>(null)
   const [renameValue, setRenameValue] = useState('')
@@ -223,6 +228,16 @@ export function FileBrowser() {
     }
   }
 
+  async function duplicate(entry: Entry) {
+    try {
+      await fsApi.copy([entry.path], path, 'rename')
+      toast.success(`Duplicated "${entry.name}"`)
+      void refresh()
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Could not duplicate.')
+    }
+  }
+
   const actions: EntryActions = {
     open: openEntry,
     openEditor: (e) => openTab({ kind: 'editor', path: e.path, title: e.name }),
@@ -233,13 +248,16 @@ export function FileBrowser() {
     cut: (e) => setClipboard({ paths: targetsFor(e).map((t) => t.path), mode: 'cut' }),
     paste: () => void doPaste(path),
     canPaste: !!clipboard,
+    duplicate: (e) => void duplicate(e),
     bookmark: (e) => void bookmarksApi.add(e.path, e.name).then(() => toast.success('Bookmarked')),
     properties: (e) => setPropsTarget(e),
     compress: (e) => setCompressTargets(targetsFor(e)),
     extractHere: (e) => void extractHere(e),
     extractTo: (e) => setExtractTarget(e),
     copyPath: (e) => void navigator.clipboard.writeText(e.path),
+    openTerminalHere: (e) => { setTerminalOpen(true); void newTerminal({ cwd: e.path }) },
     del: (e) => setDeleteTargets(targetsFor(e)),
+    canTerminal,
   }
 
   function onKeyDown(e: React.KeyboardEvent) {
@@ -313,7 +331,7 @@ export function FileBrowser() {
       )}
       {isMobile && (
         <div className="flex h-9 shrink-0 items-center border-b border-rule px-2">
-          <button onClick={up} className="mr-1 text-ink-2">‹</button>
+          <button onClick={up} className="mr-1 text-ink-2" aria-label="Up one folder">‹</button>
           <span className="flex-1 truncate font-mono-ferry text-[13px]" style={{ fontWeight: 560 }}>{path}</span>
         </div>
       )}

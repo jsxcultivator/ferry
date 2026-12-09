@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useVirtualizer } from '@tanstack/react-virtual'
 import type { Entry } from '@/lib/api'
 import { fsApi } from '@/lib/api'
@@ -45,6 +45,7 @@ export function FileGrid({
   const [marquee, setMarquee] = useState<{ start: { x: number; y: number }; rect: Rect } | null>(null)
   const tileElsRef = useRef<Map<string, HTMLElement>>(new Map())
   const longPressTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const longPressTriggered = useRef(false)
 
   const rows = Math.ceil(entries.length / cols)
   const rowVirtualizer = useVirtualizer({
@@ -53,6 +54,17 @@ export function FileGrid({
     estimateSize: () => TILE_H,
     overscan: 4,
   })
+
+  // Infinite pagination, grid view: see FileList.tsx for the rationale.
+  const storeEntries = useFsStore((s) => s.entries)
+  const storeTotal = useFsStore((s) => s.total)
+  const loadMore = useFsStore((s) => s.loadMore)
+  const virtualRows = rowVirtualizer.getVirtualItems()
+  const lastVirtualRow = virtualRows.length ? virtualRows[virtualRows.length - 1].index : 0
+  useEffect(() => {
+    if (storeEntries.length >= storeTotal) return
+    if ((lastVirtualRow + 1) * cols >= entries.length - 20) void loadMore()
+  }, [lastVirtualRow, cols, entries.length, storeEntries.length, storeTotal, loadMore])
 
   function measureCols() {
     const w = parentRef.current?.clientWidth ?? 0
@@ -78,6 +90,10 @@ export function FileGrid({
   }
 
   function onTileClick(e: React.MouseEvent, entry: Entry, index: number) {
+    if (isMobile && longPressTriggered.current) {
+      longPressTriggered.current = false
+      return
+    }
     if (isMobile && !selectionMode) { openEntry(entry); return }
     if (isMobile && selectionMode) {
       const next = new Set(selection)
@@ -106,6 +122,10 @@ export function FileGrid({
   function onContainerMouseDown(e: React.MouseEvent) {
     if (isMobile || e.button !== 0) return
     if ((e.target as HTMLElement).closest('[data-tile]')) return
+    // See FileList.tsx: portal'd menus bubble through the React tree but
+    // aren't real DOM descendants here, so guard against misreading a menu
+    // click as empty-space and clearing the selection.
+    if (!(e.currentTarget as HTMLElement).contains(e.target as Node)) return
     const containerRect = (e.currentTarget as HTMLElement).getBoundingClientRect()
     const start = { x: e.clientX - containerRect.left, y: e.clientY - containerRect.top }
     setMarquee({ start, rect: { x: start.x, y: start.y, w: 0, h: 0 } })
@@ -184,61 +204,31 @@ export function FileGrid({
                   const isCursor = cursor === entry.path
                   const canThumb = entry.type === 'file' && isPreviewableImage(entry.name, entry.size)
                   return (
-                    <ContextMenu key={entry.path}>
-                      <ContextMenuTrigger asChild>
-                        <div
-                          data-tile
-                          ref={(el) => { if (el) tileElsRef.current.set(entry.path, el); else tileElsRef.current.delete(entry.path) }}
-                          role="option"
-                          aria-selected={selected}
-                          onClick={(e) => onTileClick(e, entry, index)}
-                          onDoubleClick={() => !isMobile && openEntry(entry)}
-                          onPointerDown={() => { if (isMobile) longPressTimer.current = setTimeout(() => onEnterSelectionMode(entry), LONG_PRESS_MS) }}
-                          onPointerUp={() => { if (longPressTimer.current) clearTimeout(longPressTimer.current) }}
-                          draggable={!isMobile}
-                          onDragStart={(e) => {
-                            const paths = selected ? [...selection] : [entry.path]
-                            e.dataTransfer.setData('application/x-ferry-paths', JSON.stringify(paths))
-                          }}
-                          onDragOver={(e) => { if (entry.type === 'dir') { e.preventDefault(); setDropTargetPath(entry.path) } }}
-                          onDragLeave={() => setDropTargetPath(null)}
-                          onDrop={async (e) => {
-                            e.preventDefault()
-                            e.stopPropagation()
-                            setDropTargetPath(null)
-                            if (entry.type !== 'dir') return
-                            const raw = e.dataTransfer.getData('application/x-ferry-paths')
-                            if (raw) {
-                              const paths: string[] = JSON.parse(raw)
-                              const copy = e.altKey || e.ctrlKey
-                              try { await (copy ? fsApi.copy : fsApi.move)(paths, entry.path, 'fail') } catch { /* handled upstream */ }
-                            } else if (e.dataTransfer.items?.length) {
-                              onDropFilesToFolder(entry, e.dataTransfer.items)
-                            }
-                          }}
-                          style={{ width: TILE_W, height: TILE_H }}
-                          className={cn(
-                            'flex shrink-0 flex-col items-center justify-start gap-1.5 rounded px-1.5 pt-3 text-center',
-                            selected ? 'bg-ink text-on-ink' : 'text-ink hover:bg-well',
-                            isCursor && !selected && 'ring-1 ring-inset ring-ink',
-                            dropTargetPath === entry.path && 'outline-dashed outline-2 outline-signal outline-offset-[-2px] bg-signal/[0.04]',
-                          )}
-                        >
-                          {canThumb ? (
-                            <img
-                              loading="lazy"
-                              src={fsApi.rawUrl(entry.path)}
-                              alt=""
-                              className="h-10 w-10 rounded-sm object-cover"
-                            />
-                          ) : (
-                            <FileIcon entry={entry} size={32} selected={selected} />
-                          )}
-                          <span className="line-clamp-2 w-full text-[12px] leading-tight break-words">{entry.name}</span>
-                        </div>
-                      </ContextMenuTrigger>
-                      {!isMobile && <EntryContextMenuItems entry={entry} actions={actions} />}
-                    </ContextMenu>
+                    <GridTile
+                      key={entry.path}
+                      entry={entry}
+                      selected={selected}
+                      isCursor={isCursor}
+                      canThumb={canThumb}
+                      isMobile={isMobile}
+                      actions={actions}
+                      selection={selection}
+                      dropTargetPath={dropTargetPath}
+                      tileElsRef={tileElsRef}
+                      onClick={(e) => onTileClick(e, entry, index)}
+                      onDoubleClick={() => !isMobile && openEntry(entry)}
+                      onPointerDownCapture={() => {
+                        if (!isMobile) return
+                        longPressTriggered.current = false
+                        longPressTimer.current = setTimeout(() => {
+                          longPressTriggered.current = true
+                          onEnterSelectionMode(entry)
+                        }, LONG_PRESS_MS)
+                      }}
+                      onPointerUpCapture={() => { if (longPressTimer.current) clearTimeout(longPressTimer.current) }}
+                      setDropTargetPath={setDropTargetPath}
+                      onDropFilesToFolder={onDropFilesToFolder}
+                    />
                   )
                 })}
               </div>
@@ -254,6 +244,99 @@ export function FileGrid({
         />
       )}
     </div>
+  )
+}
+
+function GridTile({
+  entry,
+  selected,
+  isCursor,
+  canThumb,
+  isMobile,
+  actions,
+  selection,
+  dropTargetPath,
+  tileElsRef,
+  onClick,
+  onDoubleClick,
+  onPointerDownCapture,
+  onPointerUpCapture,
+  setDropTargetPath,
+  onDropFilesToFolder,
+}: {
+  entry: Entry
+  selected: boolean
+  isCursor: boolean
+  canThumb: boolean
+  isMobile: boolean
+  actions: EntryActions
+  selection: Set<string>
+  dropTargetPath: string | null
+  tileElsRef: React.MutableRefObject<Map<string, HTMLElement>>
+  onClick: (e: React.MouseEvent) => void
+  onDoubleClick: () => void
+  onPointerDownCapture: () => void
+  onPointerUpCapture: () => void
+  setDropTargetPath: (p: string | null) => void
+  onDropFilesToFolder: (folder: Entry, items: DataTransferItemList) => void
+}) {
+  const tile = (
+    <div
+      data-tile
+      ref={(el) => { if (el) tileElsRef.current.set(entry.path, el); else tileElsRef.current.delete(entry.path) }}
+      role="option"
+      aria-selected={selected}
+      onClick={onClick}
+      onDoubleClick={onDoubleClick}
+      onPointerDownCapture={onPointerDownCapture}
+      onPointerUpCapture={onPointerUpCapture}
+      draggable={!isMobile}
+      onDragStart={(e) => {
+        const paths = selected ? [...selection] : [entry.path]
+        e.dataTransfer.setData('application/x-ferry-paths', JSON.stringify(paths))
+      }}
+      onDragOver={(e) => { if (entry.type === 'dir') { e.preventDefault(); setDropTargetPath(entry.path) } }}
+      onDragLeave={() => setDropTargetPath(null)}
+      onDrop={async (e) => {
+        e.preventDefault()
+        e.stopPropagation()
+        setDropTargetPath(null)
+        if (entry.type !== 'dir') return
+        const raw = e.dataTransfer.getData('application/x-ferry-paths')
+        if (raw) {
+          const paths: string[] = JSON.parse(raw)
+          const copy = e.altKey || e.ctrlKey
+          try { await (copy ? fsApi.copy : fsApi.move)(paths, entry.path, 'fail') } catch { /* handled upstream */ }
+        } else if (e.dataTransfer.items?.length) {
+          onDropFilesToFolder(entry, e.dataTransfer.items)
+        }
+      }}
+      style={{ width: TILE_W, height: TILE_H }}
+      className={cn(
+        'flex shrink-0 flex-col items-center justify-start gap-1.5 rounded px-1.5 pt-3 text-center',
+        selected ? 'bg-ink text-on-ink' : 'text-ink hover:bg-well',
+        isCursor && !selected && 'ring-1 ring-inset ring-ink',
+        dropTargetPath === entry.path && 'outline-dashed outline-2 outline-signal outline-offset-[-2px] bg-signal/[0.04]',
+      )}
+    >
+      {canThumb ? (
+        <img loading="lazy" src={fsApi.rawUrl(entry.path)} alt="" className="h-10 w-10 rounded-sm object-cover" />
+      ) : (
+        <FileIcon entry={entry} size={32} selected={selected} />
+      )}
+      <span className="line-clamp-2 w-full text-[12px] leading-tight break-words">{entry.name}</span>
+    </div>
+  )
+
+  // See FileList.tsx: skip Radix's ContextMenuTrigger (and its competing
+  // internal long-press-to-open handling) on mobile, since no context menu
+  // content is ever shown there.
+  if (isMobile) return tile
+  return (
+    <ContextMenu>
+      <ContextMenuTrigger asChild>{tile}</ContextMenuTrigger>
+      <EntryContextMenuItems entry={entry} actions={actions} />
+    </ContextMenu>
   )
 }
 

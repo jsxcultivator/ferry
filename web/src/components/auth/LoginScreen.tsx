@@ -88,7 +88,7 @@ export function LoginScreen() {
   return (
     <div className="flex min-h-screen w-screen items-center bg-paper px-6 py-16 sm:px-16">
       <div className="w-full max-w-[340px]">
-        <div className="mb-8 flex items-center gap-2">
+        <div className="mb-3 flex items-center gap-2">
           <svg width="20" height="20" viewBox="0 0 32 32" aria-hidden className="shrink-0">
             <rect width="32" height="32" rx="6" fill="var(--ink)" />
             <path d="M7 20.5c2-1.4 4-1.4 6 0s4 1.4 6 0 4-1.4 6 0" fill="none" stroke="var(--on-ink)" strokeWidth="1.6" strokeLinecap="round" />
@@ -103,6 +103,7 @@ export function LoginScreen() {
           </svg>
           <span className="text-[20px] font-semibold tracking-[-0.01em] text-ink">Ferry</span>
         </div>
+        <p className="mb-8 text-[13px] leading-[1.45] text-ink-2">Sign in to manage the files on this server.</p>
 
         <form onSubmit={onSubmit} aria-label={challenge ? 'Two-factor verification' : 'Sign in'}>
           {!challenge ? (

@@ -50,7 +50,7 @@ export function StatusStrip({
   readOnly: boolean
 }) {
   return (
-    <div className="flex h-6 shrink-0 items-center gap-3 border-t border-rule bg-shelf px-3 text-[12px] text-ink-2 font-mono-ferry [font-feature-settings:'tnum'_on]">
+    <div className="flex h-6 shrink-0 items-center gap-3 border-t border-rule bg-shelf px-3 text-[12px] text-ink-2 font-ui [font-feature-settings:'tnum'_on]">
       <span>
         Ln {line}, Col {column}
         {selectionCount > 0 && ` (${selectionCount} selected)`}

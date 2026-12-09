@@ -97,7 +97,13 @@ export function FileIcon({
   const colorClass = selected ? 'text-on-ink' : kind === 'folder' ? 'text-ink' : 'text-ink-2'
   return (
     <span className={cn('relative inline-flex shrink-0', className)} style={{ width: size, height: size }}>
-      <Icon size={size} className={colorClass} fill={kind === 'folder' ? 'currentColor' : 'none'} fillOpacity={kind === 'folder' ? 0.14 : 0} />
+      <Icon
+        size={size}
+        className={colorClass}
+        fill={kind === 'folder' ? 'currentColor' : 'none'}
+        fillOpacity={kind === 'folder' ? 1 : 0}
+        strokeOpacity={kind === 'folder' ? 0 : 1}
+      />
       {isSymlink && (
         <CornerDownRight
           size={Math.max(8, Math.round(size * 0.55))}

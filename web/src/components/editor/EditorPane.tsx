@@ -42,6 +42,10 @@ const AUTOSAVE_DELAY = 1500
 export function EditorPane({ path, tabId }: { path: string; tabId: string }) {
   const [state, setState] = useState<EditorState | null>(null)
   const [dirty, setDirtyLocal] = useState(false)
+  // Read by async callbacks that must see the latest value, not the one
+  // captured when they were created (e.g. the focus-reload check).
+  const dirtyRef = useRef(false)
+  dirtyRef.current = dirty
   const [saveState, setSaveState] = useState<SaveState>('saved')
   const [cursor, setCursor] = useState({ line: 1, column: 1, selectionCount: 0 })
   const [indent, setIndent] = useState<IndentInfo>({ type: 'spaces', size: 2 })
@@ -55,11 +59,17 @@ export function EditorPane({ path, tabId }: { path: string; tabId: string }) {
   const autosaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const savingRef = useRef(false)
 
-  const load = useCallback(async () => {
-    setState((s) => (s ? { ...s, loading: true } : s))
+  const load = useCallback(async (opts?: { onlyIfClean?: boolean }) => {
+    if (!opts?.onlyIfClean) setState((s) => (s ? { ...s, loading: true } : s))
     setShowDiff(null)
     try {
       const res = await editorApi.open(path)
+      // A background reload must never discard edits typed while the
+      // request was in flight: raise the stale banner instead.
+      if (opts?.onlyIfClean && dirtyRef.current) {
+        setState((s) => (s ? { ...s, staleBanner: true } : s))
+        return false
+      }
       setState({
         content: res.content,
         etag: res.etag,
@@ -74,6 +84,7 @@ export function EditorPane({ path, tabId }: { path: string; tabId: string }) {
         staleBanner: false,
       })
       setIndent(detectIndentation(res.content))
+      dirtyRef.current = false
       setDirtyLocal(false)
       setDirty(tabId, false)
       setSaveState('saved')
@@ -116,6 +127,7 @@ export function EditorPane({ path, tabId }: { path: string; tabId: string }) {
 
   const markDirty = useCallback(
     (isDirty: boolean) => {
+      dirtyRef.current = isDirty
       setDirtyLocal(isDirty)
       setDirty(tabId, isDirty)
       if (!savingRef.current) setSaveState(isDirty ? 'unsaved' : 'saved')
@@ -215,10 +227,9 @@ export function EditorPane({ path, tabId }: { path: string; tabId: string }) {
         const stat: Entry = await fsApi.stat(path)
         const changed = stat.mtime !== state.mtime || stat.size !== state.size
         if (!changed) return
-        if (dirty) {
+        if (dirtyRef.current) {
           setState((s) => (s ? { ...s, staleBanner: true } : s))
-        } else {
-          await load()
+        } else if ((await load({ onlyIfClean: true })) !== false) {
           toast(`Reloaded ${path.split('/').pop()} — it changed on disk`)
         }
       } catch {
@@ -335,48 +346,51 @@ export function EditorPane({ path, tabId }: { path: string; tabId: string }) {
           Mixed line endings. Ferry keeps them as they are.
         </div>
       )}
-      <Suspense fallback={<div className="p-4 text-[12.5px] text-ink-3">Loading editor…</div>}>
-        <MonacoEditor
-          height="100%"
-          language={state.language.id}
-          value={state.content}
-          theme={theme}
-          options={{
-            readOnly: !state.writable,
-            minimap: { enabled: prefs.minimap && window.innerWidth >= 768 },
-            wordWrap: prefs.wordWrap ? 'on' : 'off',
-            fontSize: prefs.fontSize,
-            tabSize: indent.size,
-            insertSpaces: indent.type === 'spaces',
-            fontFamily: "'JetBrains Mono Variable', monospace",
-            fontLigatures: false,
-            cursorSmoothCaretAnimation: 'off',
-            renderLineHighlight: 'line',
-          }}
-          onMount={(editorInstance) => {
-            editorRef.current = editorInstance
-            const model = editorInstance.getModel()
-            baselineVersionRef.current = model?.getAlternativeVersionId() ?? 1
-            model?.updateOptions({ insertSpaces: indent.type === 'spaces', tabSize: indent.size })
+      <div className="relative min-h-0 flex-1">
+        <Suspense fallback={<div className="p-4 text-[12.5px] text-ink-3">Loading editor…</div>}>
+          <MonacoEditor
+            height="100%"
+            language={state.language.id}
+            value={state.content}
+            theme={theme}
+            options={{
+              readOnly: !state.writable,
+              scrollBeyondLastLine: false,
+              minimap: { enabled: prefs.minimap && window.innerWidth >= 768 },
+              wordWrap: prefs.wordWrap ? 'on' : 'off',
+              fontSize: prefs.fontSize,
+              tabSize: indent.size,
+              insertSpaces: indent.type === 'spaces',
+              fontFamily: "'JetBrains Mono Variable', monospace",
+              fontLigatures: false,
+              cursorSmoothCaretAnimation: 'off',
+              renderLineHighlight: 'line',
+            }}
+            onMount={(editorInstance) => {
+              editorRef.current = editorInstance
+              const model = editorInstance.getModel()
+              baselineVersionRef.current = model?.getAlternativeVersionId() ?? 1
+              model?.updateOptions({ insertSpaces: indent.type === 'spaces', tabSize: indent.size })
 
-            editorInstance.onDidChangeCursorPosition((e) => {
-              setCursor((c) => ({ ...c, line: e.position.lineNumber, column: e.position.column }))
-            })
-            editorInstance.onDidChangeCursorSelection((e) => {
-              const sel = e.selection
-              const model2 = editorInstance.getModel()
-              let count = 0
-              if (model2 && !sel.isEmpty()) count = model2.getValueLengthInRange(sel)
-              setCursor((c) => ({ ...c, selectionCount: count }))
-            })
-            editorInstance.onDidChangeModelContent(() => {
-              const m = editorInstance.getModel()
-              const isDirty = (m?.getAlternativeVersionId() ?? 0) !== baselineVersionRef.current
-              markDirty(isDirty)
-            })
-          }}
-        />
-      </Suspense>
+              editorInstance.onDidChangeCursorPosition((e) => {
+                setCursor((c) => ({ ...c, line: e.position.lineNumber, column: e.position.column }))
+              })
+              editorInstance.onDidChangeCursorSelection((e) => {
+                const sel = e.selection
+                const model2 = editorInstance.getModel()
+                let count = 0
+                if (model2 && !sel.isEmpty()) count = model2.getValueLengthInRange(sel)
+                setCursor((c) => ({ ...c, selectionCount: count }))
+              })
+              editorInstance.onDidChangeModelContent(() => {
+                const m = editorInstance.getModel()
+                const isDirty = (m?.getAlternativeVersionId() ?? 0) !== baselineVersionRef.current
+                markDirty(isDirty)
+              })
+            }}
+          />
+        </Suspense>
+      </div>
       <StatusStrip
         line={cursor.line}
         column={cursor.column}

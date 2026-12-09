@@ -259,8 +259,18 @@ func (m *Manager) Complete(fs *fsx.FS, userID int64, id string) (*fsx.Entry, err
 		case "overwrite":
 			_ = fs.Root().RemoveAll(destRel)
 		case "rename":
-			// Someone raced us; defer to overwrite-free rename once more.
-			return nil, apierr.New(apierr.Exists, "destination already exists")
+			// Someone/something created a conflicting file after Create
+			// picked this name (e.g. a second rename-mode upload of the
+			// same name, or an out-of-band write). Pick a fresh name now
+			// rather than failing, consistent with conflict=rename's
+			// contract at Create time.
+			newName := pickRenamed(fs, meta.Dir, meta.Name)
+			destVirt = joinDirName(meta.Dir, newName)
+			destRel, _, cerr = fsx.CleanVirtual(destVirt)
+			if cerr != nil {
+				return nil, cerr
+			}
+			meta.Name = newName
 		default:
 			return nil, apierr.New(apierr.Exists, "destination already exists")
 		}

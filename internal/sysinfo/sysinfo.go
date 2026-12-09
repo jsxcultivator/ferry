@@ -55,6 +55,12 @@ func osPrettyName() string {
 	if err != nil {
 		return runtime.GOOS
 	}
+	return parseOSRelease(data)
+}
+
+// parseOSRelease extracts PRETTY_NAME from the contents of an os-release
+// file, stripping surrounding quotes. Falls back to runtime.GOOS.
+func parseOSRelease(data []byte) string {
 	for _, line := range strings.Split(string(data), "\n") {
 		if strings.HasPrefix(line, "PRETTY_NAME=") {
 			v := strings.TrimPrefix(line, "PRETTY_NAME=")

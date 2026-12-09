@@ -7,6 +7,19 @@ import type { RailSection } from './ActivityRail'
 
 const SearchPanel = lazy(() => import('@/components/search/SearchPanel'))
 
+/**
+ * The sidebar tree root should read like a path crumb, not a raw server
+ * filesystem path. `root_label` is meant to be a short display name
+ * ("srv", "home"); if the backend instead hands back an absolute path
+ * (common for ad-hoc/demo setups bind-mounting an arbitrary host dir),
+ * showing it verbatim leaks the host's directory layout. Fall back to "/".
+ */
+export function displayRootLabel(rootLabel: string): string {
+  if (!rootLabel || rootLabel === '/') return '/'
+  if (rootLabel.startsWith('/')) return '/'
+  return rootLabel
+}
+
 interface TreeNodeState {
   loaded: boolean
   open: boolean
@@ -109,12 +122,12 @@ export function Sidebar({
   const usedPct = disk ? Math.min(100, Math.round(((disk.total - disk.free) / disk.total) * 100)) : null
 
   return (
-    <aside className="flex w-[248px] flex-col border-r border-rule bg-shelf">
+    <aside className="flex h-full w-[248px] flex-col border-r border-rule bg-shelf">
       <div className={cn('flex-1', section === 'search' ? 'overflow-hidden' : 'overflow-y-auto px-2 py-2')}>
         {section === 'explorer' && (
           <>
             <div className="mb-1 px-1 text-[12.5px] font-medium text-ink-2">Explorer</div>
-            <TreeNode path="/" name={rootLabel} depth={0} currentPath={currentPath} onNavigate={onNavigate} />
+            <TreeNode path="/" name={displayRootLabel(rootLabel)} depth={0} currentPath={currentPath} onNavigate={onNavigate} />
 
             <div className="mb-1 mt-4 flex items-center justify-between px-1 text-[12.5px] font-medium text-ink-2">
               <span>Bookmarks</span>

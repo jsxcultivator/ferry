@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 // buildBigDir creates n flat files plus a handful of dirs and dotfiles, with
@@ -171,4 +172,145 @@ func TestList_20kEntries_CacheServesSecondPageFast(t *testing.T) {
 	if _, err := fs.List("/", false, "name", "asc", 500, 500); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// BenchmarkList20k measures the cold first-page listing cost on a 20k-entry
+// flat directory for each sort key. Run on the real test box (tmpfs/ext4,
+// not this dev machine) with:
+//
+//	go test ./internal/fsx/ -run NONE -bench BenchmarkList20k -benchtime=5x
+//
+// Each sub-benchmark rebuilds the directory and clears the process-wide
+// list cache so b.N==1 "cold" timings are representative of the first
+// request after a directory changes, which is the case the fix targets.
+func BenchmarkList20k(b *testing.B) {
+	for _, key := range []string{"name", "size", "mtime"} {
+		b.Run(key, func(b *testing.B) {
+			dir := b.TempDir()
+			root, err := os.OpenRoot(dir)
+			if err != nil {
+				b.Fatal(err)
+			}
+			defer root.Close()
+			f := &FS{root: root, rootDir: dir, procUser: "bench", idents: newIdentCache()}
+			buildBigDirB(b, dir, bigDirN)
+
+			for i := 0; i < b.N; i++ {
+				listCacheMu.Lock()
+				delete(listCache, listCacheKey{rootDir: dir, relDir: ".", hidden: false, sort: key, order: "asc"})
+				listCacheMu.Unlock()
+				if _, err := f.List("/", false, key, "asc", 0, 500); err != nil {
+					b.Fatal(err)
+				}
+			}
+		})
+	}
+}
+
+func buildBigDirB(b *testing.B, realDir string, n int) {
+	b.Helper()
+	for i := 1; i <= n; i++ {
+		p := filepath.Join(realDir, fmt.Sprintf("file_%d.txt", i))
+		if err := os.WriteFile(p, []byte("x"), 0644); err != nil {
+			b.Fatal(err)
+		}
+	}
+	for i := 1; i <= 5; i++ {
+		if err := os.Mkdir(filepath.Join(realDir, fmt.Sprintf("dir_%d", i)), 0755); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
+// BenchmarkList20kDiagnostic isolates each step of the cold listing path
+// (raw getdents only, the new fast lite-list pass, and the old
+// per-entry-root.Lstat pass it replaced) to show where time actually goes
+// on the test box. Not meant to stay long-term; useful while tuning.
+func BenchmarkList20kDiagnostic(b *testing.B) {
+	dir := b.TempDir()
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		b.Fatal(err)
+	}
+	defer root.Close()
+	buildBigDirB(b, dir, bigDirN)
+
+	b.Run("raw_readdir_only", func(b *testing.B) {
+		for i := 0; i < b.N; i++ {
+			d, err := root.Open(".")
+			if err != nil {
+				b.Fatal(err)
+			}
+			n := 0
+			for {
+				names, derr := d.ReadDir(4096)
+				n += len(names)
+				if derr != nil || len(names) == 0 {
+					break
+				}
+			}
+			d.Close()
+			if n == 0 {
+				b.Fatal("no entries")
+			}
+		}
+	})
+
+	b.Run("new_fast_liteList_name", func(b *testing.B) {
+		f := &FS{root: root, rootDir: dir, procUser: "bench", idents: newIdentCache()}
+		for i := 0; i < b.N; i++ {
+			listCacheMu.Lock()
+			delete(listCache, listCacheKey{rootDir: dir, relDir: ".", hidden: false, sort: "name", order: "asc"})
+			listCacheMu.Unlock()
+			if _, err := f.cachedLiteList(listCacheKey{rootDir: dir, relDir: ".", hidden: false, sort: "name", order: "asc"}, time.Time{}, ".", "/", false); err != nil {
+				b.Fatal(err)
+			}
+		}
+	})
+
+	b.Run("old_perentry_root_lstat_full", func(b *testing.B) {
+		// Faithful replica of the pre-fix cachedLiteList: ReadDir for
+		// names only, then a full f.root.Lstat(childRel) per entry (the
+		// from-the-root openat walk this fix removes), building the same
+		// liteEntry virt/rel strings and running the same sort -- so this
+		// is a true apples-to-apples "before" measurement on this box,
+		// not just the raw syscall difference.
+		for i := 0; i < b.N; i++ {
+			d, err := root.Open(".")
+			if err != nil {
+				b.Fatal(err)
+			}
+			var all []liteEntry
+			for {
+				names, derr := d.ReadDir(4096)
+				for _, de := range names {
+					name := de.Name()
+					fi, lerr := root.Lstat(name)
+					if lerr != nil {
+						continue
+					}
+					le := liteEntry{name: name, size: fi.Size(), mtime: fi.ModTime()}
+					_ = name              // (old code additionally built childRel/childVirt strings here;
+					_ = "/" + name        //  kept as a no-op to preserve the same allocation cost for comparison)
+					switch entryType(fi) {
+					case "dir":
+						le.isDir = true
+					case "symlink":
+						le.isSymOrOther = "symlink"
+					case "other":
+						le.isSymOrOther = "other"
+					}
+					all = append(all, le)
+				}
+				if derr != nil || len(names) == 0 {
+					break
+				}
+			}
+			d.Close()
+			sortLiteEntries(all, "name", "asc")
+			if len(all) == 0 {
+				b.Fatal("no entries")
+			}
+		}
+	})
 }

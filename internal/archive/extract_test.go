@@ -179,3 +179,65 @@ func itoa(n int) string {
 	}
 	return string(b)
 }
+
+// TestExtract_TarSetuidStripped confirms a tar entry claiming mode 4755
+// (setuid) ends up as a plain 0755 file after extraction -- a setuid
+// binary planted via an uploaded archive must never actually become
+// setuid on disk.
+func TestExtract_TarSetuidStripped(t *testing.T) {
+	fsys, dir := newTestFS(t)
+	hostDir := t.TempDir()
+	path := filepath.Join(hostDir, "setuid.tar")
+	f, _ := os.Create(path)
+	tw := tar.NewWriter(f)
+	tw.WriteHeader(&tar.Header{Name: "evil", Size: 1, Mode: 04755, Typeflag: tar.TypeReg})
+	tw.Write([]byte("x"))
+	tw.Close()
+	f.Close()
+	uploadArchiveToFS(t, fsys, "/setuid.tar", path)
+	if _, err := Extract(fsys, "/setuid.tar", "/out", "fail", Guards{MaxBytes: 1 << 30, MaxFiles: 1000}); err != nil {
+		t.Fatal(err)
+	}
+	fi, err := os.Lstat(filepath.Join(dir, "out", "evil"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fi.Mode()&os.ModeSetuid != 0 {
+		t.Fatalf("extracted file kept the setuid bit: %v", fi.Mode())
+	}
+}
+
+// TestExtract_AbsoluteZipEntryRejected confirms a zip entry whose name
+// starts with "/" is rejected outright rather than silently rooted
+// somewhere unexpected.
+func TestExtract_AbsoluteZipEntryRejected(t *testing.T) {
+	fsys, _ := newTestFS(t)
+	hostDir := t.TempDir()
+	zipPath := writeZipArchive(t, hostDir, "abs.zip", map[string]string{"/etc/passwd": "pwned"}, nil)
+	uploadArchiveToFS(t, fsys, "/abs.zip", zipPath)
+	if _, err := Extract(fsys, "/abs.zip", "/out", "fail", Guards{MaxBytes: 1 << 30, MaxFiles: 1000}); err == nil {
+		t.Fatal("expected an absolute zip entry name to be rejected")
+	}
+}
+
+// TestExtract_DuplicateEntryFailsSafely confirms that when the same
+// destination path appears twice in an archive, the default "fail"
+// conflict policy aborts rather than silently letting the second entry
+// overwrite the first.
+func TestExtract_DuplicateEntryFailsSafely(t *testing.T) {
+	fsys, _ := newTestFS(t)
+	hostDir := t.TempDir()
+	path := filepath.Join(hostDir, "dup.tar")
+	f, _ := os.Create(path)
+	tw := tar.NewWriter(f)
+	tw.WriteHeader(&tar.Header{Name: "a.txt", Size: 5, Mode: 0644, Typeflag: tar.TypeReg})
+	tw.Write([]byte("first"))
+	tw.WriteHeader(&tar.Header{Name: "a.txt", Size: 6, Mode: 0644, Typeflag: tar.TypeReg})
+	tw.Write([]byte("second"))
+	tw.Close()
+	f.Close()
+	uploadArchiveToFS(t, fsys, "/dup.tar", path)
+	if _, err := Extract(fsys, "/dup.tar", "/out", "fail", Guards{MaxBytes: 1 << 30, MaxFiles: 1000}); err == nil {
+		t.Fatal("expected the duplicate entry to abort extraction under the fail policy")
+	}
+}

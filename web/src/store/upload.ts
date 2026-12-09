@@ -148,6 +148,12 @@ async function runUpload(id: string) {
     }
     await uploadApi.complete(created.id)
     updateItem(id, { status: 'done', offset: entry.size })
+    setTimeout(() => {
+      const cur = useUploadStore.getState().items.find((i) => i.id === id)
+      if (cur?.status === 'done') {
+        useUploadStore.setState((s) => ({ items: s.items.filter((i) => i.id !== id) }))
+      }
+    }, 4000)
   } catch (e) {
     if (e instanceof ApiError && e.code === 'exists') {
       updateItem(id, { status: 'conflict', error: e.message })

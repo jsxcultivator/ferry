@@ -7,6 +7,9 @@ export interface ClipboardState {
   mode: 'copy' | 'cut'
 }
 
+export type SortKey = 'name' | 'size' | 'mtime' | 'type'
+export type SortOrder = 'asc' | 'desc'
+
 interface FsState {
   path: string
   entries: Entry[]
@@ -21,6 +24,8 @@ interface FsState {
   future: string[]
   clipboard: ClipboardState | null
   disk: { total: number; free: number } | null
+  sort: SortKey
+  order: SortOrder
 
   navigate: (path: string, opts?: { push?: boolean }) => Promise<void>
   refresh: () => Promise<void>
@@ -33,6 +38,7 @@ interface FsState {
   setFilter: (q: string) => void
   setClipboard: (c: ClipboardState | null) => void
   loadDisk: () => Promise<void>
+  setSort: (key: SortKey) => void
 }
 
 export const useFsStore = create<FsState>((set, get) => ({
@@ -49,13 +55,16 @@ export const useFsStore = create<FsState>((set, get) => ({
   future: [],
   clipboard: null,
   disk: null,
+  sort: 'name',
+  order: 'asc',
 
   navigate: async (rawPath, opts) => {
     const path = normalizePath(rawPath)
     const prev = get().path
+    const { sort, order } = get()
     set({ loading: true, error: null, filter: '' })
     try {
-      const res = await fsApi.list({ path, hidden: true, sort: 'name', order: 'asc', offset: 0, limit: 2000 })
+      const res = await fsApi.list({ path, hidden: true, sort, order, offset: 0, limit: 2000 })
       set((s) => ({
         path: res.path,
         entries: res.entries,
@@ -74,9 +83,9 @@ export const useFsStore = create<FsState>((set, get) => ({
   },
 
   refresh: async () => {
-    const { path } = get()
+    const { path, sort, order } = get()
     try {
-      const res = await fsApi.list({ path, hidden: true, sort: 'name', order: 'asc', offset: 0, limit: 2000 })
+      const res = await fsApi.list({ path, hidden: true, sort, order, offset: 0, limit: 2000 })
       set({ entries: res.entries, total: res.total })
     } catch (e) {
       set({ error: e instanceof Error ? e.message : 'Could not refresh this folder.' })
@@ -108,6 +117,10 @@ export const useFsStore = create<FsState>((set, get) => ({
   setAnchor: (path) => set({ anchor: path }),
   setFilter: (q) => set({ filter: q }),
   setClipboard: (c) => set({ clipboard: c }),
+  setSort: (key) => {
+    set((s) => ({ sort: key, order: s.sort === key && s.order === 'asc' ? 'desc' : 'asc' }))
+    void get().refresh()
+  },
   loadDisk: async () => {
     try {
       const d = await fsApi.disk(get().path)

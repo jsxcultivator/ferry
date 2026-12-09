@@ -1,8 +1,9 @@
-import { Bookmark, FolderTree, History, Search, Settings, TerminalSquare } from 'lucide-react'
+import { Bookmark, FolderTree, History, PanelLeft, Search, Settings, TerminalSquare } from 'lucide-react'
 import { Tooltip } from '@/components/ui/tooltip'
 import { cn } from '@/lib/utils'
 import { useAuthStore } from '@/store/auth'
 import { useUiStore } from '@/store/ui'
+import { useBreakpoint } from '@/lib/breakpoint'
 
 export type RailSection = 'explorer' | 'search' | 'bookmarks' | 'recent'
 
@@ -18,6 +19,9 @@ export function ActivityRail({
   const canTerminal = useAuthStore((s) => s.capabilities.terminal && s.user?.can_terminal)
   const terminalOpen = useUiStore((s) => s.terminalOpen)
   const setTerminalOpen = useUiStore((s) => s.setTerminalOpen)
+  const sidebarCollapsed = useUiStore((s) => s.sidebarCollapsed)
+  const setSidebarCollapsed = useUiStore((s) => s.setSidebarCollapsed)
+  const bp = useBreakpoint()
 
   const items: { key: RailSection; icon: React.ReactNode; label: string }[] = [
     { key: 'explorer', icon: <FolderTree size={17} />, label: 'Explorer' },
@@ -60,15 +64,29 @@ export function ActivityRail({
           </Tooltip>
         )}
       </div>
-      <Tooltip label="Settings" side="right">
-        <button
-          aria-label="Settings"
-          onClick={onSettings}
-          className="flex h-8 w-8 items-center justify-center rounded text-ink-2 hover:bg-well hover:text-ink"
-        >
-          <Settings size={17} />
-        </button>
-      </Tooltip>
+      <div className="flex flex-col items-center gap-1">
+        {bp === 'desktop' && (
+          <Tooltip label={sidebarCollapsed ? 'Show sidebar (Ctrl+B)' : 'Hide sidebar (Ctrl+B)'} side="right">
+            <button
+              aria-label="Toggle sidebar"
+              aria-pressed={!sidebarCollapsed}
+              onClick={() => setSidebarCollapsed(!sidebarCollapsed)}
+              className="flex h-8 w-8 items-center justify-center rounded text-ink-2 hover:bg-well hover:text-ink"
+            >
+              <PanelLeft size={16} />
+            </button>
+          </Tooltip>
+        )}
+        <Tooltip label="Settings" side="right">
+          <button
+            aria-label="Settings"
+            onClick={onSettings}
+            className="flex h-8 w-8 items-center justify-center rounded text-ink-2 hover:bg-well hover:text-ink"
+          >
+            <Settings size={17} />
+          </button>
+        </Tooltip>
+      </div>
     </nav>
   )
 }

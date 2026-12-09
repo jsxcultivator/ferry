@@ -234,7 +234,15 @@ func (f *FS) List(virt string, hidden bool, sortKey, order string, offset, limit
 
 	entries := make([]Entry, 0, len(pageLite))
 	for _, le := range pageLite {
-		e, eerr := f.buildEntry(le.relPath, le.virtPath)
+		childRel := le.name
+		if rel != "." {
+			childRel = rel + "/" + le.name
+		}
+		childVirt := cv + "/" + le.name
+		if cv == "/" {
+			childVirt = "/" + le.name
+		}
+		e, eerr := f.buildEntry(childRel, childVirt)
 		if eerr != nil {
 			continue // entry vanished/unreadable since the lite pass; skip it
 		}
@@ -263,6 +271,17 @@ func (f *FS) cachedLiteList(key listCacheKey, dirMtime time.Time, rel, cv string
 	}
 	defer d.Close()
 
+	// needStat is true when the sort key requires size/mtime, which are not
+	// available from the kernel's getdents d_type and need an extra fstatat
+	// per entry. For sort=name (and type), the DirEntry's type bits are
+	// enough to order dirs-first and classify type -- no stat syscall at
+	// all, which is what makes this pass fast on directories with tens of
+	// thousands of entries. de.Info() (via the directory-relative DirEntry)
+	// does one fstatat relative to the open directory fd; it never repeats
+	// os.Root's from-the-root openat walk the way f.root.Lstat(childRel)
+	// used to for every single child.
+	needStat := key.sort == "size" || key.sort == "mtime"
+
 	var all []liteEntry
 	var truncated bool
 	for {
@@ -272,21 +291,11 @@ func (f *FS) cachedLiteList(key listCacheKey, dirMtime time.Time, rel, cv string
 			if !hidden && strings.HasPrefix(name, ".") {
 				continue
 			}
-			childRel := name
-			if rel != "." {
-				childRel = rel + "/" + name
-			}
-			childVirt := cv
-			if cv == "/" {
-				childVirt = "/" + name
-			} else {
-				childVirt = cv + "/" + name
-			}
-			fi, ferr := f.root.Lstat(childRel)
-			if ferr != nil {
+			le, ok := newLiteEntryFromDirEntry(de, needStat)
+			if !ok {
 				continue // vanished mid-listing; skip it
 			}
-			all = append(all, newLiteEntry(fi, childRel, childVirt))
+			all = append(all, le)
 			if len(all) >= listHardCap {
 				truncated = true
 				break

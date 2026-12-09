@@ -164,6 +164,35 @@ button:active {
     transform: translateY(0) scale(1);
   }
 }
+@keyframes ferry-sheet-in {
+  from {
+    transform: translateY(100%);
+  }
+  to {
+    transform: translateY(0);
+  }
+}
+@keyframes ferry-screen-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* Sidebar collapse: width only transitions, never during resize (it has no drag handle). */
+.ferry-sidebar {
+  transition: width 200ms var(--ease-drawer);
+}
+
+/* Terminal panel open/close: a transition class is added only for the 220ms
+   toggle window (see AppShell) and removed so drag-resize stays un-animated. */
+.ferry-terminal-animating > [data-panel] {
+  transition: flex-grow 220ms var(--ease-drawer), flex-basis 220ms var(--ease-drawer);
+}
 
 [data-radix-popper-content-wrapper] [data-state='open'],
 .ferry-pop[data-state='open'] {

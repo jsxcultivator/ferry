@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { normalizePath, pathSegments, parentPath, basename, joinPath, isDescendant, completeSegment, splitForCompletion, crumbPath } from './path'
+import { normalizePath, pathSegments, parentPath, basename, joinPath, isDescendant, completeSegment, splitForCompletion, crumbPath, collapseCrumbs } from './path'
 
 describe('normalizePath', () => {
   it('ensures a leading slash', () => {
@@ -59,6 +59,18 @@ describe('isDescendant', () => {
 describe('completeSegment', () => {
   it('matches case-insensitive prefixes, sorted', () => {
     expect(completeSegment('sr', ['srv', 'SrvLogs', 'etc'])).toEqual(['srv', 'SrvLogs'])
+  })
+})
+
+describe('collapseCrumbs', () => {
+  it('does not collapse short paths', () => {
+    expect(collapseCrumbs('/srv/www/app').collapsed).toBeNull()
+  })
+  it('folds the middle of long paths, keeping the first and last segments', () => {
+    const plan = collapseCrumbs('/srv/www/app/public/assets/images', 2)
+    expect(plan.head.map((s) => s.seg)).toEqual(['srv'])
+    expect(plan.tail.map((s) => s.seg)).toEqual(['assets', 'images'])
+    expect(plan.collapsed?.map((s) => s.seg)).toEqual(['www', 'app', 'public'])
   })
 })
 

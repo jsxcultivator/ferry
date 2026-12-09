@@ -5,6 +5,7 @@ import { useUiStore } from '@/store/ui'
 import { useFsStore } from '@/store/fs'
 import { usePrefsStore } from '@/store/prefs'
 import { useTabsStore } from '@/store/tabs'
+import { modKeyLabel } from '@/lib/utils'
 
 export function CommandPalette() {
   const open = useUiStore((s) => s.paletteOpen)
@@ -65,13 +66,15 @@ export function CommandPalette() {
         <Command.List className="max-h-80 overflow-y-auto p-1">
           <Command.Empty className="px-3 py-3 text-[12.5px] text-ink-3">No results.</Command.Empty>
           {search.startsWith('/') && (
-            <Command.Item
-              value={`go-${search}`}
-              onSelect={() => run(() => void navigate(search))}
-              className="cursor-pointer rounded px-2 py-1.5 text-[13px] text-ink font-mono-ferry data-[selected=true]:bg-well"
-            >
-              Go to {search}
-            </Command.Item>
+            <Command.Group heading="Go to" className="px-2 py-1 text-[11.5px] text-ink-3">
+              <Command.Item
+                value={`go-${search}`}
+                onSelect={() => run(() => void navigate(search))}
+                className="cursor-pointer rounded px-2 py-1.5 text-[13px] text-ink font-mono-ferry data-[selected=true]:bg-well"
+              >
+                Go to {search}
+              </Command.Item>
+            </Command.Group>
           )}
           <Command.Group heading="Actions" className="px-2 py-1 text-[11.5px] text-ink-3">
             <Command.Item onSelect={() => run(() => update({ showHidden: !showHidden }))} className="cursor-pointer rounded px-2 py-1.5 text-[13px] text-ink data-[selected=true]:bg-well">
@@ -80,11 +83,13 @@ export function CommandPalette() {
             <Command.Item onSelect={() => run(() => setTheme(theme === 'dark' ? 'light' : 'dark'))} className="cursor-pointer rounded px-2 py-1.5 text-[13px] text-ink data-[selected=true]:bg-well">
               Toggle theme
             </Command.Item>
-            <Command.Item onSelect={() => run(() => setTerminalOpen(!terminalOpen))} className="cursor-pointer rounded px-2 py-1.5 text-[13px] text-ink data-[selected=true]:bg-well">
-              New terminal
+            <Command.Item onSelect={() => run(() => setTerminalOpen(!terminalOpen))} className="flex cursor-pointer items-center justify-between rounded px-2 py-1.5 text-[13px] text-ink data-[selected=true]:bg-well">
+              <span>{terminalOpen ? 'Close terminal' : 'Open terminal'}</span>
+              <kbd className="font-mono-ferry text-[11px] text-ink-3">{modKeyLabel()} `</kbd>
             </Command.Item>
-            <Command.Item onSelect={() => run(() => openTab({ kind: 'files', path: '/', title: 'Files', id: 'files' }))} className="cursor-pointer rounded px-2 py-1.5 text-[13px] text-ink data-[selected=true]:bg-well">
-              Go to files
+            <Command.Item onSelect={() => run(() => openTab({ kind: 'files', path: '/', title: 'Files', id: 'files' }))} className="flex cursor-pointer items-center justify-between rounded px-2 py-1.5 text-[13px] text-ink data-[selected=true]:bg-well">
+              <span>Go to files</span>
+              <kbd className="font-mono-ferry text-[11px] text-ink-3">{modKeyLabel()}B</kbd>
             </Command.Item>
           </Command.Group>
           {bookmarks.length > 0 && (

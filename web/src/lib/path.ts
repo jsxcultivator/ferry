@@ -64,6 +64,31 @@ export function completeSegment(partial: string, siblingNames: string[]): string
     .sort((a, b) => a.localeCompare(b))
 }
 
+export interface CrumbPlan {
+  /** Segments shown before the collapsed '…' group (index is the segment's position in the full path). */
+  head: { seg: string; index: number }[]
+  /** Segment indices folded into the '…' menu, or null when nothing is collapsed. */
+  collapsed: { seg: string; index: number }[] | null
+  /** Segments always shown at the end. */
+  tail: { seg: string; index: number }[]
+}
+
+/**
+ * Decides which path-bar crumbs to show when the full path is too long for
+ * one line: keeps the first segment and the last `edgeCount`, folding the
+ * rest into a '…' menu. Returns no collapse when it would not save space.
+ */
+export function collapseCrumbs(path: string, edgeCount = 2): CrumbPlan {
+  const segs = pathSegments(path).map((seg, index) => ({ seg, index }))
+  if (segs.length <= edgeCount + 1) {
+    return { head: segs, collapsed: null, tail: [] }
+  }
+  const head = segs.slice(0, 1)
+  const tail = segs.slice(segs.length - edgeCount)
+  const collapsed = segs.slice(1, segs.length - edgeCount)
+  return { head, collapsed, tail }
+}
+
 /** Splits a typed path-bar value into (resolved dir to list, partial segment to complete). */
 export function splitForCompletion(typed: string): { dir: string; partial: string } {
   const normalized = typed.replace(/\\/g, '/')

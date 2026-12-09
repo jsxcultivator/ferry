@@ -42,8 +42,11 @@ from; a migration is called out there if one happened.
 ## Backup and restore
 
 Online, consistent backup (safe to run while Ferry is serving traffic — it
-uses SQLite's `VACUUM INTO`):
+uses SQLite's `VACUUM INTO`). `ferry backup` does **not** create the
+destination directory for you — `VACUUM INTO` fails with "unable to open
+database" if it doesn't exist yet, so create it first (once):
 ```
+sudo -u ferry mkdir -p /var/lib/ferry/backups
 sudo -u ferry ferry backup /var/lib/ferry/backups/ferry-$(date +%Y%m%d).db --config /etc/ferry/ferry.env
 ```
 Put that on a schedule (cron/systemd timer) and copy the result off-box; it's

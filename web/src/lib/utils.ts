@@ -2,6 +2,16 @@ export function cn(...parts: Array<string | false | null | undefined>): string {
   return parts.filter(Boolean).join(' ')
 }
 
+/** true on macOS/iOS; used for platform-aware shortcut hints (⌘ vs Ctrl). */
+export function isMac(): boolean {
+  if (typeof navigator === 'undefined') return false
+  return /Mac|iPhone|iPad|iPod/.test(navigator.platform || navigator.userAgent)
+}
+
+export function modKeyLabel(): string {
+  return isMac() ? '⌘' : 'Ctrl'
+}
+
 export function formatBytes(bytes: number): string {
   if (bytes < 0) return '—'
   if (bytes === 0) return '0 B'
@@ -24,6 +34,18 @@ export function formatRelativeTime(iso: string): string {
   const diffDay = Math.round(diffHour / 24)
   if (diffDay < 7) return `${diffDay} d ago`
   return date.toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' })
+}
+
+/**
+ * Natural 'Modified' label per DESIGN.md: relative within 7 days, else a
+ * short date ('Dec 3') for the current year, or with year otherwise.
+ */
+export function formatNaturalDate(iso: string, now: Date = new Date()): string {
+  const date = new Date(iso)
+  const diffDay = Math.floor((now.getTime() - date.getTime()) / 86400000)
+  if (diffDay < 7) return formatRelativeTime(iso)
+  const sameYear = date.getFullYear() === now.getFullYear()
+  return date.toLocaleDateString(undefined, sameYear ? { month: 'short', day: 'numeric' } : { month: 'short', day: 'numeric', year: 'numeric' })
 }
 
 export function formatEta(seconds: number): string {

@@ -1,4 +1,4 @@
-import { ChevronDown, ChevronUp, RotateCcw, X } from 'lucide-react'
+import { ChevronDown, ChevronUp, RotateCcw, X, Check } from 'lucide-react'
 import { useUploadStore } from '@/store/upload'
 import { cn, formatBytes, formatEta } from '@/lib/utils'
 
@@ -19,7 +19,7 @@ export function UploadTray() {
 
   return (
     <div className="fixed bottom-4 right-4 z-40 w-80 overflow-hidden rounded-lg border border-rule bg-paper shadow-[var(--shadow-float)]">
-      <div className="flex h-9 items-center justify-between border-b border-rule bg-shelf px-3">
+      <div className="relative flex h-9 items-center justify-between border-b border-rule bg-shelf px-3">
         <span className="text-[12.5px] text-ink">
           {active > 0 ? `Uploading ${active} item${active === 1 ? '' : 's'}` : 'Uploads'} · {overallPct}%
         </span>
@@ -31,6 +31,13 @@ export function UploadTray() {
             {trayOpen ? <ChevronDown size={14} /> : <ChevronUp size={14} />}
           </button>
         </div>
+        {/* Overall progress, scaleX transform per DESIGN.md */}
+        <div className="absolute bottom-0 left-0 h-[2px] w-full bg-well">
+          <div
+            className="h-[2px] origin-left bg-signal transition-transform duration-200"
+            style={{ transform: `scaleX(${overallPct / 100})` }}
+          />
+        </div>
       </div>
       {trayOpen && (
         <div className="max-h-72 overflow-y-auto">
@@ -41,6 +48,9 @@ export function UploadTray() {
                 <div className="flex items-center justify-between gap-2">
                   <span className="truncate text-[12.5px] text-ink">{i.relPath}</span>
                   <div className="flex shrink-0 items-center gap-1">
+                    {i.status === 'done' && (
+                      <Check size={13} className="text-ok" style={{ animation: 'ferry-fade-in 160ms var(--ease-out)' }} />
+                    )}
                     {i.status === 'error' && (
                       <button onClick={() => retry(i.id)} aria-label="Retry" className="text-ink-3 hover:text-ink">
                         <RotateCcw size={12} />

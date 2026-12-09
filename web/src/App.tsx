@@ -19,7 +19,7 @@ export default function App() {
   }, [status, loadPrefs])
 
   return (
-    <TooltipProvider>
+    <TooltipProvider delayDuration={400} skipDelayDuration={300}>
       {status === 'loading' && (
         <div className="flex h-screen w-screen items-center justify-center bg-paper text-ink-3 text-[12.5px]">
           Loading Ferry…

@@ -273,10 +273,10 @@ export const fsApi = {
   list: (params: { path: string; hidden?: boolean; sort?: string; order?: string; offset?: number; limit?: number }) =>
     request<ListResponse>('/fs/list', { query: { ...params, hidden: params.hidden ? 1 : 0 } }),
   stat: (path: string) => request<Entry>('/fs/stat', { query: { path } }),
-  search: (params: { path: string; q: string; hidden?: boolean; limit?: number; content?: boolean }) =>
+  search: (params: { path: string; q: string; hidden?: boolean; limit?: number; content?: boolean }, signal?: AbortSignal) =>
     request<{ results: (Entry & { match?: { line: number; text: string } })[]; truncated: boolean; scanned: number; elapsed_ms: number }>(
       '/fs/search',
-      { query: { ...params, hidden: params.hidden ? 1 : 0, content: params.content ? 1 : 0 } },
+      { query: { ...params, hidden: params.hidden ? 1 : 0, content: params.content ? 1 : 0 }, signal },
     ),
   mkdir: (path: string) => request<Entry>('/fs/mkdir', { method: 'POST', body: { path } }),
   touch: (path: string) => request<Entry>('/fs/touch', { method: 'POST', body: { path } }),
@@ -367,4 +367,14 @@ export const recentApi = {
 
 export const systemApi = {
   info: () => request<SystemInfo>('/system'),
+}
+
+// ---- Health (unauthenticated) ------------------------------------------
+
+export const healthApi = {
+  check: async (): Promise<{ status: string; version: string }> => {
+    const res = await fetch('/healthz', { credentials: 'same-origin' })
+    if (!res.ok) throw new Error('unreachable')
+    return res.json()
+  },
 }

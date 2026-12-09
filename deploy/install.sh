@@ -24,6 +24,16 @@
 #                         FERRY_ROOT) is kept unless --purge is also given.
 #   --purge               With --uninstall, also remove data and config.
 #   -h, --help            Show this help and exit
+#
+# Hidden/dev env var (not shown by --help, not for production use):
+#   FERRY_RELEASE_BASE_URL   Overrides the GitHub releases download base URL
+#                            (https://github.com/<repo>/releases/download/<tag>)
+#                            with this value, e.g. a local `python3 -m
+#                            http.server` serving a fake release directory.
+#                            Requires --version (there's no release index to
+#                            query at an arbitrary URL). Lets the download +
+#                            SHA256SUMS checksum-verify path be exercised
+#                            end-to-end before any real GitHub release exists.
 set -euo pipefail
 
 # ---------------------------------------------------------------------------
@@ -112,22 +122,27 @@ fi
 
 log "Detecting OS"
 [ -r /etc/os-release ] || die "/etc/os-release not found; this installer supports systemd-based Linux distros only."
+# Deliberately NOT `. /etc/os-release` into the current shell: os-release
+# defines its own VERSION= (e.g. "24.04.5 LTS (Noble Numbat)") and PRETTY_NAME,
+# which would silently clobber this script's --version flag value (also
+# named VERSION) the moment it's sourced. Read each field in its own
+# subshell instead so nothing leaks into our namespace.
 # shellcheck source=/dev/null
-. /etc/os-release
-OS_ID="${ID:-unknown}"
-OS_VERSION="${VERSION_ID:-0}"
-log "Detected: ${PRETTY_NAME:-$OS_ID $OS_VERSION}"
+OS_ID="$(. /etc/os-release && echo "${ID:-unknown}")"
+OS_VERSION="$(. /etc/os-release && echo "${VERSION_ID:-0}")"
+OS_PRETTY="$(. /etc/os-release && echo "${PRETTY_NAME:-$OS_ID $OS_VERSION}")"
+log "Detected: $OS_PRETTY"
 
 case "$OS_ID" in
   ubuntu)
     awk_major="${OS_VERSION%%.*}"
     if [ "${awk_major:-0}" -lt 22 ] 2>/dev/null; then
-      log "WARNING: Ferry targets Ubuntu 22.04+; $PRETTY_NAME is older and untested. Continuing anyway."
+      log "WARNING: Ferry targets Ubuntu 22.04+; $OS_PRETTY is older and untested. Continuing anyway."
     fi
     ;;
   debian)
     if [ "${OS_VERSION%%.*}" -lt 12 ] 2>/dev/null; then
-      log "WARNING: Ferry targets Debian 12+; $PRETTY_NAME is older and untested. Continuing anyway."
+      log "WARNING: Ferry targets Debian 12+; $OS_PRETTY is older and untested. Continuing anyway."
     fi
     ;;
   *)
@@ -185,7 +200,16 @@ if [ -n "$LOCAL_BINARY" ]; then
   NEW_BIN="$WORKDIR/ferry"
   NEW_VERSION="$("$NEW_BIN" version 2>/dev/null || echo "local")"
 else
+  # FERRY_RELEASE_BASE_URL is an undocumented-in-usage, dev-only override:
+  # when set, it replaces https://github.com/${REPO}/releases/download as
+  # the base for the tarball + SHA256SUMS fetch (version resolution still
+  # needs --version, since there's no api.github.com equivalent to query).
+  # Used for testing the download+checksum-verify path against a local
+  # HTTP server before a real GitHub release exists; see docs/DEPLOYMENT.md.
   if [ -z "$VERSION" ]; then
+    if [ -n "${FERRY_RELEASE_BASE_URL:-}" ]; then
+      die "FERRY_RELEASE_BASE_URL requires --version (no release index to query there)"
+    fi
     log "Resolving latest release from GitHub"
     API_URL="https://api.github.com/repos/${REPO}/releases/latest"
     fetch "$API_URL" "$WORKDIR/latest.json"
@@ -195,7 +219,12 @@ else
   log "Installing version $VERSION"
 
   TARBALL="ferry_${VERSION#v}_linux_${ARCH}.tar.gz"
-  BASE_URL="https://github.com/${REPO}/releases/download/${VERSION}"
+  if [ -n "${FERRY_RELEASE_BASE_URL:-}" ]; then
+    BASE_URL="${FERRY_RELEASE_BASE_URL%/}"
+    log "FERRY_RELEASE_BASE_URL set — downloading from $BASE_URL instead of GitHub (dev/test only)"
+  else
+    BASE_URL="https://github.com/${REPO}/releases/download/${VERSION}"
+  fi
   log "Downloading $TARBALL and SHA256SUMS"
   fetch "$BASE_URL/$TARBALL" "$WORKDIR/$TARBALL"
   fetch "$BASE_URL/SHA256SUMS" "$WORKDIR/SHA256SUMS"
@@ -203,8 +232,13 @@ else
   log "Verifying checksum"
   (
     cd "$WORKDIR"
-    EXPECTED="$(grep "  ${TARBALL}\$\|\\*${TARBALL}\$\|^$TARBALL\$" SHA256SUMS | awk '{print $1}' | head -n1)"
-    [ -n "$EXPECTED" ] || EXPECTED="$(grep "$TARBALL" SHA256SUMS | awk '{print $1}' | head -n1)"
+    # grep exits 1 on no match; under `set -e` that would abort this
+    # subshell on the spot and skip both the plain-grep fallback and the
+    # die() below, so the installer would exit 1 with no message at all.
+    # `|| true` keeps control flowing into the explicit checks that do
+    # report a real error.
+    EXPECTED="$(grep "  ${TARBALL}\$\|\\*${TARBALL}\$\|^$TARBALL\$" SHA256SUMS | awk '{print $1}' | head -n1 || true)"
+    [ -n "$EXPECTED" ] || EXPECTED="$(grep "$TARBALL" SHA256SUMS | awk '{print $1}' | head -n1 || true)"
     [ -n "$EXPECTED" ] || die "no checksum entry for $TARBALL in SHA256SUMS"
     ACTUAL="$(sha256sum "$TARBALL" | awk '{print $1}')"
     [ "$EXPECTED" = "$ACTUAL" ] || die "checksum mismatch for $TARBALL: expected $EXPECTED, got $ACTUAL. Aborting — do not install."

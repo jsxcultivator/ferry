@@ -21,6 +21,28 @@ backs up the database, saves the previous binary to `/usr/local/bin/ferry.prev`,
 and restarts the service. See `docs/UPGRADING.md` for the full procedure and
 rollback.
 
+## Verified on
+
+The installer, upgrade/rollback/backup/restore, uninstall, Docker image, and
+the terminal feature under systemd hardening have each been exercised
+end-to-end (real binary, real systemd unit, `curl`+WebSocket client driving
+the actual HTTP/WS API) on:
+
+| Distro | Date | Arch | Notes |
+|---|---|---|---|
+| Ubuntu 24.04 LTS | 2026-12-09 | amd64 | Full cycle: install, upgrade, rollback, backup/restore, uninstall/--purge, terminal PTY (`uid=997(ferry)`) |
+| Ubuntu 22.04 LTS | 2026-12-09 | amd64 | Install + healthz/login + terminal PTY (`uid=999(ferry)`) |
+| Debian 12 (bookworm) | 2026-12-09 | amd64 | Install + healthz/login + terminal PTY (`uid=997(ferry)`) |
+| Docker (`debian:bookworm-slim` runtime image) | 2026-12-09 | amd64 | Build, healthcheck, login, terminal PTY (`uid=10001(ferry)`), host-volume file ownership |
+
+arm64 is cross-compiled and produces a valid static ELF binary
+(`GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build ./cmd/ferry`), and
+`release.yml` builds/publishes `linux/arm64` via QEMU, but it has **not**
+been run under emulation or on real arm64 hardware — the test host had no
+`binfmt_misc` aarch64 registration and we do not install QEMU on shared
+infrastructure. Treat arm64 as CI-built-but-not-boot-tested until someone
+runs it on a real arm64 box or a host with QEMU already set up.
+
 ## Manual install (no script)
 
 1. Download `ferry_<version>_linux_<arch>.tar.gz` and `SHA256SUMS` from the

@@ -7,25 +7,40 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-09
+
+First public release. See `docs/ARCHITECTURE.md` for goals and non-goals.
+
 ### Added
-- Initial public groundwork: architecture, API contract, configuration
-  reference, design system docs.
-- File browser, Monaco editor, and xterm.js terminal over a single Go binary.
-- Chunked resumable uploads, ZIP/TAR archive extract and create with
-  zip-slip/bomb guards, recursive chmod/chown.
-- Session-based auth with Argon2id, optional TOTP 2FA, per-IP/username
-  login lockout.
-- SQLite storage (pure Go, no CGO) for users, sessions, prefs, bookmarks,
-  recent files.
-- Deployment tooling: `install.sh`, systemd unit, Docker image and compose
-  file, Nginx/Caddy/Cloudflare Tunnel reverse-proxy guides.
-- CI (lint, test, cross-compile) and release (tag-triggered binary +
-  container publishing) workflows.
-
-## [0.1.0] - Unreleased
-
-First tagged release. Scope: see `docs/ARCHITECTURE.md` for goals and
-non-goals. Numbers in `docs/BENCHMARKS.md` are pending a first measured run.
+- File browser with list and grid views, a typeable path bar with Tab
+  completion, natural sort, multi-select (click, Shift, Ctrl and marquee),
+  drag-to-move, context menus, and paging for folders with 20k+ entries.
+- Copy, move, rename, delete and duplicate, with explicit conflict handling.
+  Nothing is overwritten silently.
+- Permissions dialog with octal, rwx-grid and symbolic chmod, plus chown.
+- Resumable chunked uploads (files and folders), with progress, cancel,
+  retry from the server-side offset, and a Skip / Keep both / Replace prompt
+  on name conflicts. Streaming downloads, and ZIP downloads for folders and
+  multi-selections.
+- ZIP and TAR (gz, bz2, xz) extract and create, with zip-slip, symlink and
+  archive-bomb guards.
+- Monaco editor, loaded on demand: language detection (including nginx,
+  .env, Dockerfile, TOML and systemd units), byte-exact encoding and
+  line-ending handling, etag conflict detection with reload / compare /
+  overwrite, Save As, and optional autosave.
+- xterm.js terminal backed by a real PTY: multiple tabs, reconnect with
+  scrollback replay, accurate connection states, accessible light and dark
+  palettes, and a key strip on mobile.
+- Search by name or content, previews (images, PDF, Markdown, JSON, CSV,
+  text), bookmarks, recent files, and a command palette.
+- Light theme by default, plus dark and system. Responsive layouts for
+  tablet and phone.
+- Argon2id passwords, sessions with idle and absolute expiry, optional TOTP
+  2FA, CSRF and Origin checks, and rate limiting for logins and 2FA codes.
+  Filesystem access is sandboxed with Go's `os.Root`.
+- Single static binary for linux/amd64 and linux/arm64 with the frontend
+  embedded. Also: an installer, a hardened systemd unit, a Docker image, and
+  reverse-proxy guides.
 
 [Unreleased]: https://github.com/jsxcultivator/ferry/compare/v0.1.0...HEAD
 [0.1.0]: https://github.com/jsxcultivator/ferry/releases/tag/v0.1.0

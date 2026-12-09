@@ -87,6 +87,9 @@ func (f *FS) Search(ctx context.Context, dir, q string, hidden, content bool, li
 				if !hidden && strings.HasPrefix(name, ".") {
 					continue
 				}
+				if f.whole && relDir == "." && pseudoTopDirs[name] {
+					continue
+				}
 				childRel := name
 				if relDir != "." {
 					childRel = relDir + "/" + name
@@ -112,7 +115,7 @@ func (f *FS) Search(ctx context.Context, dir, q string, hidden, content bool, li
 				var cm *SearchMatch
 				isSymlink := fi.Mode()&os.ModeSymlink != 0
 				isDir := fi.IsDir() && !isSymlink
-				if !matchName && content && !isDir && !isSymlink && fi.Size() > 0 && fi.Size() <= contentGrepMaxBytes {
+				if !matchName && content && fi.Mode().IsRegular() && fi.Size() > 0 && fi.Size() <= contentGrepMaxBytes {
 					if m := f.grepFile(childRel, q); m != nil {
 						cm = m
 						matchName = true

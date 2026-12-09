@@ -21,6 +21,11 @@
 #                         ufw/firewalld if one is active.
 #   --local               Listen on 127.0.0.1 only (reach it by SSH tunnel or
 #                         through your own reverse proxy)
+#   --whole-server        Show the whole server (/) like aaPanel: admins can
+#                         read and change any file, including system files.
+#                         The terminal still runs as the limited ferry user.
+#   --one-folder          Show only one folder (--root, default /srv/ferry).
+#                         This is the default for new installs.
 #   --root DIR            FERRY_ROOT, the files Ferry manages (default /srv/ferry)
 #   --admin NAME          Admin username to create (default: prompt)
 #   --no-terminal         Set FERRY_TERMINAL=false
@@ -56,6 +61,7 @@ FERRY_ROOT_DIR="/srv/ferry"
 ADMIN_NAME=""
 NO_TERMINAL="false"
 EXPOSURE=""   # public | local | "" (= default / keep existing)
+SCOPE=""      # whole | folder | "" (= ask once / keep existing)
 ASSUME_YES="false"
 UNINSTALL="false"
 PURGE="false"
@@ -69,7 +75,7 @@ SERVICE_FILE="/etc/systemd/system/ferry.service"
 SVC_USER="ferry"
 SVC_GROUP="ferry"
 
-usage() { sed -n '2,33p' "$0" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '2,38p' "$0" | sed 's/^# \{0,1\}//'; }
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -79,6 +85,8 @@ while [ $# -gt 0 ]; do
     --addr) ADDR="$2"; ADDR_FROM_FLAG="true"; shift 2 ;;
     --public) EXPOSURE="public"; shift ;;
     --local) EXPOSURE="local"; shift ;;
+    --whole-server) SCOPE="whole"; shift ;;
+    --one-folder) SCOPE="folder"; shift ;;
     --root) FERRY_ROOT_DIR="$2"; shift 2 ;;
     --admin) ADMIN_NAME="$2"; shift 2 ;;
     --no-terminal) NO_TERMINAL="true"; shift ;;
@@ -138,6 +146,8 @@ if [ "$UNINSTALL" = "true" ]; then
   fi
   step "removing $SERVICE_FILE"
   rm -f "$SERVICE_FILE"
+  rm -f /etc/systemd/system/ferry.service.d/whole-server.conf
+  rmdir /etc/systemd/system/ferry.service.d 2>/dev/null || true
   systemctl daemon-reload || true
   step "removing $BIN_PATH and $BIN_PATH.prev"
   rm -f "$BIN_PATH" "${BIN_PATH}.prev"
@@ -261,6 +271,19 @@ if [ -f "$ENV_FILE" ] && [ -z "$EXPOSURE" ] && [ -z "$ADDR" ] && is_loopback_add
     case "$REPLY_PUBLIC" in [nN]*) EXPOSURE="local" ;; *) EXPOSURE="public" ;; esac
   fi
 fi
+# Whole server or one folder? Asked once; the answer is stored in ferry.env.
+if [ -z "$SCOPE" ] && [ "$ASSUME_YES" != "true" ] && [ -t 0 ]; then
+  if [ ! -f "$ENV_FILE" ] || ! grep -q '^[[:space:]]*FERRY_WHOLE_SERVER=' "$ENV_FILE"; then
+    echo
+    echo "Ferry can show one folder ($FERRY_ROOT_DIR) or your whole server (/), like aaPanel."
+    echo "With the whole server, Ferry's admins can read and change ANY file, including"
+    echo "system files such as /etc. The terminal still runs as the limited 'ferry' user."
+    printf 'Show the whole server? [y/N] '
+    read -r REPLY_SCOPE || REPLY_SCOPE=""
+    case "$REPLY_SCOPE" in [yY]*) SCOPE="whole" ;; *) SCOPE="folder" ;; esac
+  fi
+fi
+
 case "$EXPOSURE" in
   public) BIND_HOST="0.0.0.0" ;;
   local) BIND_HOST="127.0.0.1" ;;
@@ -542,6 +565,70 @@ else
   log "Upgrade run: skipping admin user creation (existing users are untouched)"
 fi
 
+# ---------------------------------------------------------------------------
+# 8b. What Ferry shows: one folder, or the whole server
+# ---------------------------------------------------------------------------
+
+DROPIN_DIR="/etc/systemd/system/ferry.service.d"
+DROPIN="$DROPIN_DIR/whole-server.conf"
+env_get() { sed -n "s/^[[:space:]]*$1=//p" "$ENV_FILE" | tail -n1 | tr -d "\"' "; }
+env_set() {
+  [ -f "${ENV_FILE}.bak" ] || cp -p "$ENV_FILE" "${ENV_FILE}.bak"
+  if grep -q "^[[:space:]]*$1=" "$ENV_FILE"; then
+    sed -i "s|^[[:space:]]*$1=.*|$1=$2|" "$ENV_FILE"
+  else
+    echo "$1=$2" >> "$ENV_FILE"
+  fi
+}
+
+if [ "$SCOPE" = "whole" ]; then
+  BIN_VER="$("$BIN_PATH" version 2>/dev/null | head -n1 | sed 's/^v//')"
+  case "$BIN_VER" in
+    0.0.*|0.1.*|0.2.*)
+      log "WARNING: whole-server mode needs Ferry 0.3.0 or newer (this is $BIN_VER). Keeping one folder."
+      SCOPE=""
+      ;;
+  esac
+fi
+if [ "$SCOPE" = "whole" ]; then
+  step "giving Ferry the whole server: FERRY_ROOT=/ and $DROPIN"
+  mkdir -p "$DROPIN_DIR"
+  cat > "$DROPIN" <<'EOF'
+# Written by install.sh --whole-server. Ferry shows the whole filesystem
+# (FERRY_ROOT=/) and may read and change any file, like a hosting panel's
+# file manager. These capabilities belong to the Ferry process only: it
+# clears its ambient set at startup, so terminal shells run as the plain,
+# unprivileged 'ferry' user. Return to one folder with:
+#   sudo bash install.sh --one-folder
+[Service]
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE CAP_DAC_OVERRIDE CAP_DAC_READ_SEARCH CAP_FOWNER CAP_CHOWN
+AmbientCapabilities=CAP_NET_BIND_SERVICE CAP_DAC_OVERRIDE CAP_DAC_READ_SEARCH CAP_FOWNER CAP_CHOWN
+# The default unit makes /usr, /boot and /etc read-only and gives Ferry a
+# private /tmp. A whole-server file manager needs the real ones.
+ProtectSystem=no
+PrivateTmp=no
+EOF
+  chmod 0644 "$DROPIN"
+  CUR_ROOT="$(env_get FERRY_ROOT)"
+  if [ -n "$CUR_ROOT" ] && [ "$CUR_ROOT" != "/" ]; then
+    env_set FERRY_FOLDER_ROOT "$CUR_ROOT"
+  fi
+  env_set FERRY_ROOT /
+  env_set FERRY_WHOLE_SERVER true
+elif [ "$SCOPE" = "folder" ]; then
+  if [ -f "$DROPIN" ]; then
+    step "removing $DROPIN (back to one folder)"
+    rm -f "$DROPIN"
+    rmdir "$DROPIN_DIR" 2>/dev/null || true
+  fi
+  if [ "$(env_get FERRY_ROOT)" = "/" ]; then
+    BACK="$(env_get FERRY_FOLDER_ROOT)"
+    env_set FERRY_ROOT "${BACK:-$FERRY_ROOT_DIR}"
+  fi
+  env_set FERRY_WHOLE_SERVER false
+fi
+SHOWN_ROOT="$(env_get FERRY_ROOT)"
+
 if ! is_loopback_addr "$ADDR"; then
   firewall_open "$(addr_port "$ADDR")"
 fi
@@ -645,7 +732,11 @@ if [ -n "$GENERATED_PASSWORD" ]; then
   echo
 fi
 echo "  Config:   $ENV_FILE"
-echo "  Files:    $FERRY_ROOT_DIR"
+if [ "$SHOWN_ROOT" = "/" ]; then
+  echo "  Files:    the whole server (/). Admins can change any file."
+else
+  echo "  Files:    $SHOWN_ROOT"
+fi
 echo "  Logs:     journalctl -u ferry -f"
 echo
 echo "  Docs: https://github.com/jsxcultivator/ferry#readme"

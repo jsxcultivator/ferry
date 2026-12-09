@@ -105,6 +105,8 @@ If the address doesn't load, your hosting provider probably has its own firewall
 
 **4. Add your own domain (optional).** Point an A record for your domain (say `files.example.com`) at the server's IP. Then, in Ferry, open **Settings → Access** and enter the domain. Ferry gets a free certificate from Let's Encrypt and serves the domain on the normal HTTPS port, with no browser warning, and renews it by itself. The IP address keeps working. Ports 80 and 443 need to be open for this (`sudo ufw allow 80,443/tcp`).
 
+**5. Choose what Ferry shows.** The installer asks whether Ferry should show one folder (`/srv/ferry`, the safe default) or your **whole server** (`/`), like aaPanel's file manager. With the whole server, admins can open and edit any file, including system files in `/etc`, and new files take the owner of the folder they're created in (for example `www-data` in `/var/www`). The terminal still runs as the limited `ferry` user either way. To switch later, re-run the installer with `--whole-server` or `--one-folder`.
+
 <details>
 <summary><b>Keep it private instead</b></summary>
 

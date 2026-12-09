@@ -327,6 +327,10 @@ func (a *App) handleFSDownload(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if !fi.IsDir() {
+			if st, err := fs.Root().Stat(rel); err == nil && fsx.IsSpecial(st) {
+				writeError(w, apierr.New(apierr.Unsupported, "this is a device, pipe or socket, not a regular file, so it can't be downloaded"))
+				return
+			}
 			f, oerr := fs.Root().Open(rel)
 			if oerr != nil {
 				writeError(w, fs.WrapErr(oerr))
@@ -405,6 +409,10 @@ func (a *App) handleFSRaw(w http.ResponseWriter, r *http.Request) {
 	}
 	if fi.IsDir() {
 		writeError(w, apierr.New(apierr.IsADirectory, "is a directory"))
+		return
+	}
+	if st, err := fs.Root().Stat(rel); err == nil && fsx.IsSpecial(st) {
+		writeError(w, apierr.New(apierr.Unsupported, "this is a device, pipe or socket, not a regular file"))
 		return
 	}
 	if fi.Size() > a.Cfg.PreviewMaxBytes {

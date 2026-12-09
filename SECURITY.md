@@ -70,6 +70,17 @@ summarized in `docs/ARCHITECTURE.md`. This expands on it.
 - No built-in audit log shipping (only `journalctl`/stdout logs). Ship them
   elsewhere yourself if you need retention or alerting.
 
+## Whole-server mode
+
+`install.sh --whole-server` lets Ferry read and change every file on the
+machine (via `CAP_DAC_OVERRIDE`, `CAP_FOWNER`, `CAP_CHOWN`), the way a hosting
+panel's file manager does. An admin account is then equivalent to root over
+the filesystem: it can edit `/etc/shadow`, sudoers or systemd units. Mitigations:
+only admins see `/` (non-admins need their own folder); terminal shells get
+no capabilities; device files and pipes are never read; the root can't be
+deleted. Use two-factor authentication and a strong password, or stay in
+one-folder mode.
+
 ## Network exposure
 
 New installs listen on all addresses and always use TLS: a self-signed

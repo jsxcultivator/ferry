@@ -95,6 +95,7 @@ func NewRouter(a *App) http.Handler {
 		r.Group(func(r chi.Router) {
 			r.Use(a.mwAuth)
 			r.Use(a.mwCSRF)
+			r.Use(a.mwNeedsFolder)
 
 			r.Post("/auth/logout", a.handleLogout)
 			r.Get("/auth/me", a.handleMe)

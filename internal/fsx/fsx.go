@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/user"
 	"path"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -18,7 +19,8 @@ import (
 // "/"-rooted) and every disk operation goes through r.root, never through
 // raw os.* calls on a joined string. That is the whole security model.
 type FS struct {
-	root     *os.Root
+	root     Root
+	whole    bool   // root is "/": the whole filesystem (see hostRoot)
 	rootDir  string // real path, for disk usage / logging only, never exposed to clients
 	procUser string // name of the OS user ferry runs as, for permission_denied messages
 	idents   *identCache
@@ -26,12 +28,18 @@ type FS struct {
 
 // New opens rootDir (which must already exist) as an os.Root-backed FS.
 func New(rootDir string) (*FS, error) {
+	if filepath.Clean(rootDir) == "/" {
+		return &FS{root: hostRoot{}, whole: true, rootDir: "/", procUser: currentUsername(), idents: newIdentCache()}, nil
+	}
 	r, err := os.OpenRoot(rootDir)
 	if err != nil {
 		return nil, fmt.Errorf("opening root %s: %w", rootDir, err)
 	}
 	return &FS{root: r, rootDir: rootDir, procUser: currentUsername(), idents: newIdentCache()}, nil
 }
+
+// Whole reports whether this FS is the entire filesystem (FERRY_ROOT=/).
+func (f *FS) Whole() bool { return f.whole }
 
 func (f *FS) Close() error { return f.root.Close() }
 
@@ -78,12 +86,18 @@ func (f *FS) classifySymlink(virtPath, target string) string {
 		return "broken"
 	}
 	var joined string
-	if strings.HasPrefix(target, "/") {
-		// An absolute target names a real host path once resolved by the
-		// kernel, which is always outside this user's virtual root.
-		return "outside"
-	}
 	dir := VirtualDir(virtPath)
+	if strings.HasPrefix(target, "/") {
+		if !f.whole {
+			// An absolute target names a real host path once resolved by
+			// the kernel, which is always outside this user's virtual root.
+			return "outside"
+		}
+		// With the whole filesystem as root, the virtual path IS the host
+		// path, so an absolute target is simply another path in the tree.
+		target = strings.TrimPrefix(path.Clean(target), "/")
+		dir = "/"
+	}
 	joined = path.Clean(dir + "/" + target)
 	// path.Clean on a "/"-rooted input never produces "..", so any attempt
 	// to climb above the root collapses back to "/" rather than escaping.
@@ -460,7 +474,7 @@ func (f *FS) EnsureDirs(virtDir string) error {
 
 // Root exposes the underlying *os.Root for packages that need lower-level
 // access (archive, editor, upload) while staying inside the sandbox.
-func (f *FS) Root() *os.Root { return f.root }
+func (f *FS) Root() Root { return f.root }
 
 // RootDir returns the real host directory backing this sandbox. Callers
 // must only use it to join an already-fsx-validated relative path (e.g.

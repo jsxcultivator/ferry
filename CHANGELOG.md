@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-09
+
+### Added
+- Whole-server mode, like aaPanel's file manager. The installer asks once (or use `--whole-server` / `--one-folder`). Ferry then shows `/`, and admins can read and edit any file. Saved files keep their owner and mode, and new files take the owner of their folder. Terminal shells stay unprivileged.
+- Absolute symlinks (`/etc/localtime`, `/etc/alternatives/*`, nginx `sites-enabled`) open normally when the root is `/`.
+
+### Fixed
+- Uploaded files are now `0644` (they were left `0600`, unreadable by web servers). A replaced file keeps its previous mode and owner.
+- The "writable" flag reflects Ferry's real permissions (it checked the real user ID, ignoring capabilities).
+- The editor, preview and download refuse device files, pipes and sockets instead of reading them forever. Files under `/proc` open with a size cap.
+
+### Security
+- With `FERRY_ROOT=/`, non-admin accounts without their own folder can't access files.
+
 ## [0.2.0] - 2026-12-09
 
 ### Added

@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"path/filepath"
 	"runtime/debug"
 	"strings"
 	"time"
@@ -281,5 +282,21 @@ func clearSessionCookie(w http.ResponseWriter, r *http.Request, cfg *config.Conf
 	http.SetCookie(w, &http.Cookie{
 		Name: "ferry_session", Value: "", Path: "/", HttpOnly: true,
 		SameSite: http.SameSiteStrictMode, Secure: secureCookie(cfg, r), MaxAge: -1,
+	})
+}
+
+// mwNeedsFolder stops non-admin accounts without their own folder from
+// touching files when FERRY_ROOT is the whole server: "/" is for admins.
+func (a *App) mwNeedsFolder(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		u := userFromCtx(r.Context())
+		if u != nil && !u.IsAdmin && u.Root == "" && filepath.Clean(a.Cfg.Root) == "/" {
+			p := r.URL.Path
+			if strings.HasPrefix(p, "/api/fs/") || strings.HasPrefix(p, "/api/editor/") || strings.HasPrefix(p, "/api/uploads") || p == "/api/system" {
+				writeError(w, apierr.New(apierr.Forbidden, "this account has no folder yet. Ferry shows the whole server only to admins; ask an admin to give this account a folder (ferry user add NAME --root /some/folder)"))
+				return
+			}
+		}
+		next.ServeHTTP(w, r)
 	})
 }

@@ -159,14 +159,36 @@ can only do what any normal process owned by `ferry` could do there. This is
 the installer's default and fits "a file manager for a project directory or
 a shared drop folder."
 
-**(b) Everything the `ferry` user can access (`FERRY_ROOT=/`).** Ferry
+**(b) The whole server, like a hosting panel (`install.sh --whole-server`).**
+The installer sets `FERRY_ROOT=/` and adds a systemd drop-in,
+`/etc/systemd/system/ferry.service.d/whole-server.conf`, that:
+- grants `CAP_DAC_OVERRIDE`, `CAP_DAC_READ_SEARCH`, `CAP_FOWNER` and
+  `CAP_CHOWN`, so Ferry can read and write any file, change any mode, and keep
+  owners intact (a saved `/etc/nginx/nginx.conf` stays `root:root`; a file
+  created in `/var/www/site` takes that folder's owner);
+- turns off `ProtectSystem` and `PrivateTmp`, so `/etc`, `/usr` and `/tmp` are
+  the real ones.
+
+Ferry still runs as the `ferry` user, not root. It clears its ambient
+capabilities at startup, so **terminal shells get none of these powers**:
+they are plain `ferry` shells. Only admin accounts see `/`; a non-admin
+account needs its own folder (`ferry user add NAME --root /some/dir`), or
+Ferry refuses its file requests. Device files, pipes and sockets are never
+opened for reading, and search skips `/proc`, `/sys`, `/dev` and `/run`. Root
+itself can't be deleted. Remove the drop-in, or run
+`install.sh --one-folder`, to go back.
+
+Treat an admin login in this mode like root access to the server's files:
+turn on two-factor authentication.
+
+**(c) Everything the `ferry` user can access (`FERRY_ROOT=/`, no drop-in).** Ferry
 becomes a general-purpose server file manager: whatever the `ferry` Unix
 account can read/write, its users can reach (subject to each user's own
 `root` and `read_only` flag). This is appropriate for a personal VPS where
 you *are* the `ferry` user in effect. Combined with the terminal feature,
 this is equivalent to shell access as `ferry` — see `SECURITY.md`.
 
-**(c) Broader access than the `ferry` account naturally has.** Needed when
+**(d) Broader access for specific directories only.** Needed when
 Ferry must manage files owned by other system users or system directories.
 Prefer the narrowest option that works:
 - **Group membership**: add `ferry` to the owning group of the target

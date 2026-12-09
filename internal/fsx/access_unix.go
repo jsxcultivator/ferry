@@ -4,7 +4,9 @@ package fsx
 
 import (
 	"io/fs"
-	"syscall"
+	"path/filepath"
+
+	"golang.org/x/sys/unix"
 )
 
 // accessCheck does a best-effort access(2)-style readable/writable check
@@ -16,11 +18,11 @@ func (f *FS) accessCheck(rel string, fi fs.FileInfo) (readable, writable bool) {
 	// For symlinks we report access for the link itself conservatively:
 	// unix symlinks are effectively always traversible, so just surface
 	// the parent directory's practical ability to read/write through it.
-	full := f.rootDir + "/" + rel
-	if rel == "." {
-		full = f.rootDir
-	}
-	readable = syscall.Access(full, 0x4) == nil // R_OK
-	writable = syscall.Access(full, 0x2) == nil // W_OK
+	full := filepath.Join(f.rootDir, rel)
+	// AT_EACCESS checks with the effective identity and capabilities, so
+	// a Ferry granted CAP_DAC_OVERRIDE (whole-server mode) sees what it can
+	// really do. Plain access(2) ignores capabilities for non-root users.
+	readable = unix.Faccessat(unix.AT_FDCWD, full, unix.R_OK, unix.AT_EACCESS) == nil
+	writable = unix.Faccessat(unix.AT_FDCWD, full, unix.W_OK, unix.AT_EACCESS) == nil
 	return
 }

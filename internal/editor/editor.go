@@ -8,6 +8,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"io"
 	"math/rand"
 	"os"
 	"time"
@@ -44,12 +45,17 @@ func Open(fs *fsx.FS, virt string, maxBytes int64) (*OpenResult, error) {
 	if fi.IsDir() {
 		return nil, apierr.New(apierr.IsADirectory, "is a directory")
 	}
+	if st, err := fs.Root().Stat(rel); err == nil && fsx.IsSpecial(st) {
+		return nil, apierr.New(apierr.Unsupported, "this is a device, pipe or socket, not a regular file")
+	}
 	if fi.Size() > maxBytes {
 		return nil, apierr.New(apierr.TooLarge, "file exceeds the editor size limit")
 	}
-	raw, rerr := fs.Root().ReadFile(rel)
+	// Bounded read: files under /proc and /sys report size 0 but have
+	// content, so the size check above alone can't be trusted.
+	raw, rerr := readAtMost(fs, rel, maxBytes)
 	if rerr != nil {
-		return nil, fs.WrapErr(rerr)
+		return nil, rerr
 	}
 
 	head := raw
@@ -270,4 +276,20 @@ func utf8ToLatin1(s string) ([]byte, error) {
 		out = append(out, byte(r))
 	}
 	return out, nil
+}
+
+func readAtMost(fs *fsx.FS, rel string, maxBytes int64) ([]byte, error) {
+	f, err := fs.Root().Open(rel)
+	if err != nil {
+		return nil, fs.WrapErr(err)
+	}
+	defer f.Close()
+	raw, err := io.ReadAll(io.LimitReader(f, maxBytes+1))
+	if err != nil {
+		return nil, fs.WrapErr(err)
+	}
+	if int64(len(raw)) > maxBytes {
+		return nil, apierr.New(apierr.TooLarge, "file exceeds the editor size limit")
+	}
+	return raw, nil
 }

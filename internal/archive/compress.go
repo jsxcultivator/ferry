@@ -37,6 +37,9 @@ func addZipEntry(fs *fsx.FS, zw *zip.Writer, rel, archiveName string) error {
 	if err != nil {
 		return err
 	}
+	if fsx.IsSpecial(fi) {
+		return nil // devices, pipes, sockets: never read into an archive
+	}
 	if fi.Mode()&os.ModeSymlink != 0 {
 		target, rerr := fs.Root().Readlink(rel)
 		if rerr != nil {
@@ -123,6 +126,9 @@ func addTarEntry(fs *fsx.FS, tw *tar.Writer, rel, archiveName string) error {
 	fi, err := fs.Root().Lstat(rel)
 	if err != nil {
 		return err
+	}
+	if fsx.IsSpecial(fi) {
+		return nil // devices, pipes, sockets: never read into an archive
 	}
 	if fi.Mode()&os.ModeSymlink != 0 {
 		target, rerr := fs.Root().Readlink(rel)

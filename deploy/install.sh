@@ -13,7 +13,8 @@
 #                         (skips the GitHub download+checksum step entirely;
 #                         for offline installs and testing)
 #   --port PORT           FERRY_ADDR port. Default: 8080 if it is free,
-#                         otherwise a random free port (printed at the end)
+#                         otherwise a random free port (printed at the end).
+#                         On an upgrade, moves an existing install to PORT.
 #   --addr ADDR           Full FERRY_ADDR, overrides --port (default 127.0.0.1:<port>)
 #   --root DIR            FERRY_ROOT, the files Ferry manages (default /srv/ferry)
 #   --admin NAME          Admin username to create (default: prompt)
@@ -62,7 +63,7 @@ SERVICE_FILE="/etc/systemd/system/ferry.service"
 SVC_USER="ferry"
 SVC_GROUP="ferry"
 
-usage() { sed -n '2,26p' "$0" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '2,27p' "$0" | sed 's/^# \{0,1\}//'; }
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -175,11 +176,12 @@ fi
 [ -z "$MISSING" ] || die "missing required tools:$MISSING. Install them (e.g. 'apt-get install -y curl tar coreutils passwd') and re-run."
 
 # Choose the listen address.
-#  - Upgrade (ferry.env exists): keep whatever FERRY_ADDR is configured there.
-#    --port/--addr are ignored, the config is never rewritten.
-#  - --port/--addr given: use it, and stop if something else holds it.
-#  - Nothing given: 8080 if free, otherwise a random free port, so a busy
-#    8080 never turns into a failed healthcheck.
+#  - --port/--addr given: use it (also on an upgrade, where ferry.env is then
+#    updated), and stop if another program holds it.
+#  - Upgrade without flags: keep FERRY_ADDR from ferry.env, unless another
+#    program has taken that port since; then move Ferry to a free port.
+#  - First install without flags: 8080 if free, otherwise a random free port.
+# A busy port never ends in a failed healthcheck.
 port_in_use() { # port_in_use PORT -> 0 if something listens on it
   if command -v ss >/dev/null 2>&1; then
     [ -n "$(ss -ltnH "sport = :$1" 2>/dev/null | head -n1)" ]
@@ -191,33 +193,61 @@ port_holder() { # best-effort name of the process listening on PORT
   command -v ss >/dev/null 2>&1 || return 0
   ss -ltnpH "sport = :$1" 2>/dev/null | head -n1 | sed -n 's/.*users:(("\([^"]*\)".*/\1/p'
 }
-
-if [ -f "$ENV_FILE" ]; then
-  CONFIGURED_ADDR="$(sed -n 's/^[[:space:]]*FERRY_ADDR=//p' "$ENV_FILE" | tail -n1 | tr -d "\"' ")"
-  ADDR="${CONFIGURED_ADDR:-127.0.0.1:8080}"
-  if [ -n "$PORT" ] || [ "${ADDR_FROM_FLAG:-}" = "true" ]; then
-    log "Keeping FERRY_ADDR=$ADDR from $ENV_FILE (--port/--addr only apply to a first install)"
+port_taken_by_other() { # 0 if PORT is held by something that isn't Ferry
+  port_in_use "$1" || return 1
+  if command -v ss >/dev/null 2>&1; then
+    [ "$(port_holder "$1")" != "ferry" ]
+  else
+    ! systemctl is-active --quiet ferry.service 2>/dev/null
   fi
-elif [ -n "$ADDR" ] || [ -n "$PORT" ]; then
-  [ -n "$ADDR" ] || ADDR="127.0.0.1:${PORT}"
-  LISTEN_PORT="${ADDR##*:}"
+}
+random_free_port() {
+  # 20000-32767 sits below the kernel's default ephemeral range
+  # (32768-60999), so outgoing connections won't grab it later.
+  local candidate
+  for _ in $(seq 1 50); do
+    candidate=$(( 20000 + RANDOM % 12768 ))
+    if ! port_in_use "$candidate"; then echo "$candidate"; return 0; fi
+  done
+  return 1
+}
+addr_port() { printf '%s' "${1##*:}"; }
+addr_host() { printf '%s' "${1%:*}"; }
+
+ADDR_CHANGED="false"   # true -> rewrite FERRY_ADDR in an existing ferry.env
+if [ -n "$ADDR" ] || [ -n "$PORT" ]; then
+  if [ -z "$ADDR" ]; then
+    if [ -f "$ENV_FILE" ]; then
+      OLD_ADDR="$(sed -n 's/^[[:space:]]*FERRY_ADDR=//p' "$ENV_FILE" | tail -n1 | tr -d "\"' ")"
+      ADDR="$(addr_host "${OLD_ADDR:-127.0.0.1:8080}"):${PORT}"
+    else
+      ADDR="127.0.0.1:${PORT}"
+    fi
+  fi
+  LISTEN_PORT="$(addr_port "$ADDR")"
   case "$LISTEN_PORT" in ''|*[!0-9]*) die "invalid port in '$ADDR'" ;; esac
-  if port_in_use "$LISTEN_PORT"; then
+  if port_taken_by_other "$LISTEN_PORT"; then
     HOLDER_NAME="$(port_holder "$LISTEN_PORT")"
     die "port $LISTEN_PORT is already in use${HOLDER_NAME:+ by '$HOLDER_NAME'}. Pick another --port, or leave it out and the installer will choose a free one."
+  fi
+  [ -f "$ENV_FILE" ] && ADDR_CHANGED="true"
+elif [ -f "$ENV_FILE" ]; then
+  CONFIGURED_ADDR="$(sed -n 's/^[[:space:]]*FERRY_ADDR=//p' "$ENV_FILE" | tail -n1 | tr -d "\"' ")"
+  ADDR="${CONFIGURED_ADDR:-127.0.0.1:8080}"
+  LISTEN_PORT="$(addr_port "$ADDR")"
+  if port_taken_by_other "$LISTEN_PORT"; then
+    HOLDER_NAME="$(port_holder "$LISTEN_PORT")"
+    NEW_PORT="$(random_free_port)" || die "port $LISTEN_PORT is taken${HOLDER_NAME:+ by '$HOLDER_NAME'} and no free port was found. Re-run with --port PORT."
+    ADDR="$(addr_host "$ADDR"):${NEW_PORT}"
+    ADDR_CHANGED="true"
+    log "Port $LISTEN_PORT is in use${HOLDER_NAME:+ by '$HOLDER_NAME'}, so Ferry will move to port $NEW_PORT"
   fi
 else
   if ! port_in_use 8080; then
     PORT=8080
   else
     HOLDER_NAME="$(port_holder 8080)"
-    # 20000-32767 sits below the kernel's default ephemeral range
-    # (32768-60999), so outgoing connections won't grab it later.
-    for _ in $(seq 1 50); do
-      CANDIDATE=$(( 20000 + RANDOM % 12768 ))
-      if ! port_in_use "$CANDIDATE"; then PORT="$CANDIDATE"; break; fi
-    done
-    [ -n "$PORT" ] || die "port 8080 is in use and no free port was found. Re-run with --port PORT."
+    PORT="$(random_free_port)" || die "port 8080 is in use and no free port was found. Re-run with --port PORT."
     log "Port 8080 is in use${HOLDER_NAME:+ by '$HOLDER_NAME'}, so Ferry will use port $PORT instead"
   fi
   ADDR="127.0.0.1:${PORT}"
@@ -376,7 +406,16 @@ install -m 0755 -o root -g root "$NEW_BIN" "$BIN_PATH"
 # 7. Write /etc/ferry/ferry.env (first install only — never clobber on upgrade)
 # ---------------------------------------------------------------------------
 
-if [ -f "$ENV_FILE" ]; then
+if [ -f "$ENV_FILE" ] && [ "$ADDR_CHANGED" = "true" ]; then
+  step "updating FERRY_ADDR=$ADDR in $ENV_FILE (old copy saved as ${ENV_FILE}.bak)"
+  cp -p "$ENV_FILE" "${ENV_FILE}.bak"
+  if grep -q '^[[:space:]]*FERRY_ADDR=' "$ENV_FILE"; then
+    sed -i "s|^[[:space:]]*FERRY_ADDR=.*|FERRY_ADDR=$ADDR|" "$ENV_FILE"
+  else
+    echo "FERRY_ADDR=$ADDR" >> "$ENV_FILE"
+  fi
+  log "Everything else in $ENV_FILE is unchanged"
+elif [ -f "$ENV_FILE" ]; then
   log "$ENV_FILE already exists — leaving your configuration untouched"
 else
   step "writing $ENV_FILE (0640 root:$SVC_GROUP)"

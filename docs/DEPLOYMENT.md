@@ -21,7 +21,10 @@ if it's free, otherwise a random free port between 20000 and 32767 (below the
 kernel's ephemeral range). The chosen port is written to `FERRY_ADDR` and
 printed in the summary. If you pass `--port`/`--addr` and it's taken, the
 installer stops and names the program holding it. On upgrades the port in
-`/etc/ferry/ferry.env` is kept as it is.
+`/etc/ferry/ferry.env` is kept, unless another program has taken it since;
+then Ferry moves to a free port. Only the `FERRY_ADDR` line changes, and the
+old file is saved as `ferry.env.bak`. `--port` on an upgrade moves Ferry to
+that port.
 
 Re-running the installer on an existing install upgrades it in place: it
 backs up the database, saves the previous binary to `/usr/local/bin/ferry.prev`,

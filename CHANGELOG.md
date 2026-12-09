@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ### Fixed
 - The installer checks the listen port before installing. Without `--port`/`--addr` it uses 8080 when free and otherwise picks a random free port (20000–32767) and prints it. An explicit `--port` that is taken stops the install and names the program holding it. Before, a taken port only showed up as a failed healthcheck at the end.
 - Re-running the installer on an existing install now reads `FERRY_ADDR` from `/etc/ferry/ferry.env`, so the healthcheck and summary use the configured port instead of assuming 8080.
+- Re-running the installer when another program has taken Ferry's configured port moves Ferry to a free port. Only the `FERRY_ADDR` line in `ferry.env` is changed, and the old file is kept as `ferry.env.bak`. `--port` on an upgrade moves an existing install to that port.
 - `ferry serve` binds the port before it logs "listening". If the port is in use, it exits with a message that says so and suggests setting `FERRY_ADDR`.
 
 ## [0.1.0] - 2026-12-09

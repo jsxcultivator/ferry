@@ -2,7 +2,7 @@ module github.com/jsxcultivator/ferry
 
 go 1.26.0
 
-require github.com/ulikunitz/xz v0.5.12
+require github.com/ulikunitz/xz v0.5.18
 
 require (
 	github.com/coder/websocket v1.8.16

@@ -89,17 +89,9 @@ export function LoginScreen() {
     <div className="flex min-h-screen w-screen items-center bg-paper px-6 py-16 sm:px-16">
       <div className="w-full max-w-[340px]">
         <div className="mb-3 flex items-center gap-2">
-          <svg width="20" height="20" viewBox="0 0 32 32" aria-hidden className="shrink-0">
-            <rect width="32" height="32" rx="6" fill="var(--ink)" />
-            <path d="M7 20.5c2-1.4 4-1.4 6 0s4 1.4 6 0 4-1.4 6 0" fill="none" stroke="var(--on-ink)" strokeWidth="1.6" strokeLinecap="round" />
-            <path
-              d="M11 20V9.6c0-.5.42-.9.93-.83l9.2 1.3a1 1 0 0 1 .39 1.84l-6.8 4.3"
-              fill="none"
-              stroke="var(--on-ink)"
-              strokeWidth="1.6"
-              strokeLinejoin="round"
-              strokeLinecap="round"
-            />
+          <svg width="24" height="24" viewBox="0 0 64 64" aria-hidden className="shrink-0 text-ink">
+            <path fill="currentColor" d="M18 14.5a2.5 2.5 0 0 1 2.5-2.5h8.4a2.5 2.5 0 0 1 1.95.94L33.2 16H43.5a2.5 2.5 0 0 1 2.5 2.5V34H18z" />
+            <path fill="currentColor" d="M6 38h52l-6.6 12.4A4 4 0 0 1 47.9 52.5H16.1a4 4 0 0 1-3.5-2.1z" />
           </svg>
           <span className="text-[20px] font-semibold tracking-[-0.01em] text-ink">Ferry</span>
         </div>

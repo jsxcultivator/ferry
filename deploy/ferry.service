@@ -1,0 +1,74 @@
+[Unit]
+Description=Ferry file manager
+Documentation=https://github.com/jsxcultivator/ferry
+After=network.target
+
+[Service]
+Type=simple
+User=ferry
+Group=ferry
+EnvironmentFile=/etc/ferry/ferry.env
+ExecStart=/usr/local/bin/ferry serve
+Restart=on-failure
+RestartSec=2
+# KillMode=control-group makes sure terminal shells spawned by Ferry (PTY
+# sessions) die with the service, instead of surviving a restart as orphans.
+KillMode=control-group
+TimeoutStopSec=15
+LimitNOFILE=65536
+
+# --- Sandboxing ------------------------------------------------------------
+# Ferry needs to read/write arbitrary files under FERRY_ROOT (whatever that
+# is set to) plus FERRY_DATA_DIR, and it needs /dev/ptmx for the terminal
+# feature. The settings below are the default, permissive-enough profile.
+NoNewPrivileges=yes
+PrivateTmp=yes
+
+# ProtectSystem=full makes /usr, /boot and /etc read-only but leaves the rest
+# of the filesystem (including FERRY_ROOT, wherever it lives) writable. This
+# is deliberately NOT "strict": "strict" makes the entire filesystem
+# read-only except for paths listed in ReadWritePaths=, which breaks file
+# management unless you enumerate every root your users can reach.
+#
+# For a locked-down install where FERRY_ROOT and FERRY_DATA_DIR are known,
+# fixed paths, prefer the stricter profile instead:
+#   ProtectSystem=strict
+#   ReadWritePaths=/srv/ferry /var/lib/ferry
+# (add any additional FERRY_ROOT paths per-user as needed)
+ProtectSystem=full
+
+# PrivateDevices=no is required: the terminal feature allocates a pseudo-tty
+# via /dev/ptmx (github.com/creack/pty). Setting PrivateDevices=yes here
+# would make /dev a private, minimal mount without /dev/ptmx and the
+# terminal feature would fail to start sessions. Leave this unset/no unless
+# you also set FERRY_TERMINAL=false, in which case PrivateDevices=yes is
+# safe to add.
+#PrivateDevices=yes   # only if FERRY_TERMINAL=false
+
+# ProtectHome=no (default) because a user's FERRY_ROOT is frequently a real
+# home directory (e.g. /home/alice) when Ferry is used as a personal file
+# manager rather than a dedicated /srv/ferry tree. Set ProtectHome=yes or
+# "read-only" only if you know FERRY_ROOT and every per-user root never
+# touches /home, /root or /run/user.
+ProtectHome=no
+
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+RestrictRealtime=yes
+RestrictNamespaces=yes
+SystemCallArchitectures=native
+
+# No Linux capabilities by default. Uncomment to let Ferry chown files to
+# users/groups it does not already own (needed for the /api/fs/chown
+# endpoint outside of trivial cases). This is an explicit, narrow privilege
+# escalation — read docs/DEPLOYMENT.md's "access modes" section before
+# enabling it.
+CapabilityBoundingSet=
+#CapabilityBoundingSet=CAP_CHOWN CAP_FOWNER
+#AmbientCapabilities=CAP_CHOWN CAP_FOWNER
+
+[Install]
+WantedBy=multi-user.target

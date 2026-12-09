@@ -1,0 +1,47 @@
+# Example Docker Compose setup for Ferry.
+#
+# `ferry user add` needs to run once, interactively, against the running
+# container (there's no way to create the first admin purely via env vars —
+# Ferry never ships default credentials):
+#
+#   docker compose up -d
+#   docker compose exec -it ferry ferry user add admin --admin
+#
+# UID/GID mapping: the image's `ferry` user is uid:gid 10001:10001. The
+# ./data and ./files bind mounts below must be owned by that uid/gid on the
+# host, or Ferry will fail to write to them:
+#
+#   mkdir -p data files && sudo chown -R 10001:10001 data files
+#
+# If you'd rather match an existing host user, override user: below with
+# "<uid>:<gid>" and recreate the container; the in-container "ferry" account
+# then just becomes a label, not an enforced identity.
+
+services:
+  ferry:
+    build:
+      context: .
+      args:
+        VERSION: ${FERRY_VERSION:-dev}
+    image: ghcr.io/jsxcultivator/ferry:${FERRY_VERSION:-latest}
+    container_name: ferry
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8080:8080"   # put a TLS reverse proxy in front for remote access
+    environment:
+      FERRY_ADDR: 0.0.0.0:8080
+      FERRY_DATA_DIR: /data
+      FERRY_ROOT: /files
+      FERRY_LOG_FORMAT: json
+      # FERRY_TRUSTED_PROXIES: 172.16.0.0/12   # uncomment if fronted by a proxy
+    volumes:
+      - ./data:/data     # SQLite DB + upload temp dir
+      - ./files:/files   # the files Ferry manages (FERRY_ROOT)
+    # Terminal sessions inside the container only see the container's
+    # filesystem plus these two mounted volumes — not the Docker host.
+    healthcheck:
+      test: ["CMD", "ferry", "healthcheck", "--addr", "127.0.0.1:8080"]
+      interval: 30s
+      timeout: 5s
+      start_period: 10s
+      retries: 3

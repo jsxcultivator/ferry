@@ -1,0 +1,58 @@
+name: Bug report
+description: Something doesn't work as documented.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please don't file security vulnerabilities here — use
+        [private security advisories](https://github.com/jsxcultivator/ferry/security/advisories/new) instead.
+  - type: input
+    id: version
+    attributes:
+      label: Ferry version
+      description: Output of `ferry version`
+    validations:
+      required: true
+  - type: dropdown
+    id: install-method
+    attributes:
+      label: Install method
+      options:
+        - install.sh
+        - Docker
+        - Manual binary
+        - Built from source
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: OS / distro
+      placeholder: Ubuntu 24.04, Debian 12, ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behavior
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Steps to reproduce
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant logs
+      description: "`journalctl -u ferry -n 100` or `docker logs ferry`. Redact anything sensitive."
+      render: shell

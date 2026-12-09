@@ -1,0 +1,190 @@
+@import 'tailwindcss';
+@import '@fontsource-variable/jetbrains-mono';
+
+@font-face {
+  font-family: 'Allo';
+  src: url('/fonts/AlloVariable.woff2') format('woff2-variations');
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+
+:root {
+  --paper: #ffffff;
+  --shelf: #f3f3f3;
+  --well: #eaeaea;
+  --rule: #e0e0e0;
+  --ink: #161616;
+  --ink-2: #5b5b5b;
+  --ink-3: #8c8c8c;
+  --on-ink: #ffffff;
+  --signal: #1747e6;
+  --danger: #c42b1c;
+  --ok: #17804b;
+  --warn: #a15c00;
+
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+  --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+
+  --shadow-float: 0 1px 0 rgba(0, 0, 0, 0.04), 0 8px 24px -6px rgba(0, 0, 0, 0.18);
+
+  color-scheme: light;
+}
+
+html.dark {
+  --paper: #1b1b1b;
+  --shelf: #151515;
+  --well: #242424;
+  --rule: #2e2e2e;
+  --ink: #ededed;
+  --ink-2: #a3a3a3;
+  --ink-3: #6f6f6f;
+  --on-ink: #141414;
+  --signal: #5c82ff;
+  --danger: #ff6b5e;
+  --ok: #4cc38a;
+  --warn: #f0a73a;
+
+  --shadow-float: 0 0 0 1px #333, 0 12px 32px -8px rgba(0, 0, 0, 0.6);
+
+  color-scheme: dark;
+}
+
+@theme {
+  --font-ui: 'Allo', ui-sans-serif, system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono Variable', ui-monospace, 'SF Mono', Menlo, monospace;
+
+  --color-paper: var(--paper);
+  --color-shelf: var(--shelf);
+  --color-well: var(--well);
+  --color-rule: var(--rule);
+  --color-ink: var(--ink);
+  --color-ink-2: var(--ink-2);
+  --color-ink-3: var(--ink-3);
+  --color-on-ink: var(--on-ink);
+  --color-signal: var(--signal);
+  --color-danger: var(--danger);
+  --color-ok: var(--ok);
+  --color-warn: var(--warn);
+}
+
+* {
+  border-color: var(--rule);
+}
+
+html,
+body {
+  background: var(--paper);
+  color: var(--ink);
+}
+
+body {
+  font-family: var(--font-ui);
+  font-feature-settings: 'tnum' on, 'ss02' on;
+  font-size: 13px;
+  line-height: 1.45;
+  -webkit-font-smoothing: antialiased;
+}
+
+.font-mono-ferry {
+  font-family: var(--font-mono);
+  font-feature-settings: 'tnum' on;
+}
+
+:focus-visible {
+  outline: 2px solid var(--signal);
+  outline-offset: 1px;
+  border-radius: 2px;
+}
+
+button {
+  transition: transform 140ms var(--ease-out);
+}
+button:active {
+  transform: scale(0.97);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0ms !important;
+    animation-duration: 0ms !important;
+  }
+}
+
+::selection {
+  background: var(--ink);
+  color: var(--on-ink);
+}
+
+/* scrollbars: thin, quiet, no theme-breaking native chrome */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--ink-3) transparent;
+}
+
+/* Radix popover/menu/dialog motion: origin-aware scale+fade, per DESIGN.md */
+@keyframes ferry-pop-in {
+  from {
+    opacity: 0;
+    transform: scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+@keyframes ferry-pop-out {
+  from {
+    opacity: 1;
+    transform: scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: scale(0.97);
+  }
+}
+@keyframes ferry-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@keyframes ferry-dialog-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+[data-radix-popper-content-wrapper] [data-state='open'],
+.ferry-pop[data-state='open'] {
+  animation: ferry-pop-in 140ms var(--ease-out);
+  transform-origin: var(--radix-dropdown-menu-content-transform-origin, var(--radix-context-menu-content-transform-origin, var(--radix-popover-content-transform-origin, center)));
+}
+.ferry-pop[data-state='closed'] {
+  animation: ferry-pop-out 100ms var(--ease-out);
+}
+.ferry-overlay[data-state='open'] {
+  animation: ferry-fade-in 160ms var(--ease-out);
+}
+.ferry-dialog[data-state='open'] {
+  animation: ferry-dialog-in 200ms var(--ease-out);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ferry-pop[data-state='open'],
+  .ferry-pop[data-state='closed'],
+  .ferry-overlay[data-state='open'],
+  .ferry-dialog[data-state='open'] {
+    animation-duration: 80ms;
+  }
+}

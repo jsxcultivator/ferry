@@ -1,0 +1,15 @@
+.git
+.github
+dist
+docs
+*.md
+!README.md
+node_modules
+web/node_modules
+web/dist
+*.db
+*.db-*
+.env
+*.log
+.vscode
+.idea

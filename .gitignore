@@ -1,0 +1,15 @@
+web/dist/*
+!web/dist/.gitkeep
+/bin/
+*.db
+node_modules/
+/dist/
+*.db-wal
+*.db-shm
+.env
+.env.*
+!.env.example
+*.tsbuildinfo
+coverage/
+.vite/
+*.log

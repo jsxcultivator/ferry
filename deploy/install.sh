@@ -174,6 +174,20 @@ if ! command -v curl >/dev/null 2>&1 && ! command -v wget >/dev/null 2>&1; then
 fi
 [ -z "$MISSING" ] || die "missing required tools:$MISSING. Install them (e.g. 'apt-get install -y curl tar coreutils passwd') and re-run."
 
+# Fail early if the listen port is already taken by something else. Without
+# this the install "succeeds" and only the post-start healthcheck fails.
+# Only checked on a first install: on an upgrade the port is held by Ferry
+# itself. On an upgrade, FERRY_ADDR comes from the existing ferry.env, not
+# from --port/--addr.
+if [ ! -f "$ENV_FILE" ] && command -v ss >/dev/null 2>&1; then
+  LISTEN_PORT="${ADDR##*:}"
+  HOLDER="$(ss -ltnpH "sport = :$LISTEN_PORT" 2>/dev/null | head -n1)"
+  if [ -n "$HOLDER" ]; then
+    HOLDER_NAME="$(printf '%s' "$HOLDER" | sed -n 's/.*users:(("\([^"]*\)".*/\1/p')"
+    die "port $LISTEN_PORT is already in use${HOLDER_NAME:+ by '$HOLDER_NAME'}. Pick a free one, e.g.: sudo bash install.sh --port 8090"
+  fi
+fi
+
 fetch() { # fetch URL DEST
   if command -v curl >/dev/null 2>&1; then
     curl -fsSL "$1" -o "$2"

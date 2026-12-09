@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -108,19 +109,28 @@ func cmdServe(args []string) error {
 		IdleTimeout:       120 * time.Second,
 	}
 
+	// Bind before announcing, so "listening" is only printed once the port
+	// is really ours and a port clash fails fast with a clear message.
+	ln, err := net.Listen("tcp", cfg.Addr)
+	if err != nil {
+		if errors.Is(err, syscall.EADDRINUSE) {
+			return fmt.Errorf("cannot listen on %s: the port is already in use by another program. Set FERRY_ADDR to a free port (for example 127.0.0.1:8090) and restart", cfg.Addr)
+		}
+		return fmt.Errorf("cannot listen on %s: %w", cfg.Addr, err)
+	}
 	errCh := make(chan error, 1)
 	go func() {
 		var serveErr error
 		if cfg.TLSCert != "" {
-			serveErr = srv.ListenAndServeTLS(cfg.TLSCert, cfg.TLSKey)
+			serveErr = srv.ServeTLS(ln, cfg.TLSCert, cfg.TLSKey)
 		} else {
-			serveErr = srv.ListenAndServe()
+			serveErr = srv.Serve(ln)
 		}
 		if serveErr != nil && !errors.Is(serveErr, http.ErrServerClosed) {
 			errCh <- serveErr
 		}
 	}()
-	fmt.Fprintf(os.Stderr, "ferry listening on %s\n", cfg.Addr)
+	fmt.Fprintf(os.Stderr, "ferry listening on %s\n", ln.Addr())
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()

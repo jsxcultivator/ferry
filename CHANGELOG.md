@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+- The installer now checks that the listen port is free before installing, and names the program using it. Before, a taken port (for example 8080) only showed up as a failed healthcheck at the end.
+- `ferry serve` binds the port before it logs "listening". If the port is in use, it exits with a message that says so and suggests setting `FERRY_ADDR`.
+
 ## [0.1.0] - 2026-12-09
 
 First public release. See `docs/ARCHITECTURE.md` for goals and non-goals.

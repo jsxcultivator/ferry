@@ -90,6 +90,8 @@ The installer:
 
 With `--yes`, it skips the questions, generates a password and prints it once.
 
+If something else on the server already uses port 8080, the installer stops and tells you. Pick another port with `--port 8090`.
+
 **3. Open it.** By default Ferry only listens on `127.0.0.1:8080`, so the internet can't reach it. From your own computer, open an SSH tunnel:
 
 ```bash

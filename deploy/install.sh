@@ -15,7 +15,12 @@
 #   --port PORT           FERRY_ADDR port. Default: 8080 if it is free,
 #                         otherwise a random free port (printed at the end).
 #                         On an upgrade, moves an existing install to PORT.
-#   --addr ADDR           Full FERRY_ADDR, overrides --port (default 127.0.0.1:<port>)
+#   --addr ADDR           Full FERRY_ADDR, overrides --port/--public/--local
+#   --public              Reachable from the internet at https://<server-ip>:<port>
+#                         (the default for new installs). Opens the port in
+#                         ufw/firewalld if one is active.
+#   --local               Listen on 127.0.0.1 only (reach it by SSH tunnel or
+#                         through your own reverse proxy)
 #   --root DIR            FERRY_ROOT, the files Ferry manages (default /srv/ferry)
 #   --admin NAME          Admin username to create (default: prompt)
 #   --no-terminal         Set FERRY_TERMINAL=false
@@ -50,6 +55,7 @@ ADDR=""
 FERRY_ROOT_DIR="/srv/ferry"
 ADMIN_NAME=""
 NO_TERMINAL="false"
+EXPOSURE=""   # public | local | "" (= default / keep existing)
 ASSUME_YES="false"
 UNINSTALL="false"
 PURGE="false"
@@ -63,7 +69,7 @@ SERVICE_FILE="/etc/systemd/system/ferry.service"
 SVC_USER="ferry"
 SVC_GROUP="ferry"
 
-usage() { sed -n '2,27p' "$0" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '2,33p' "$0" | sed 's/^# \{0,1\}//'; }
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -71,6 +77,8 @@ while [ $# -gt 0 ]; do
     --binary) LOCAL_BINARY="$2"; shift 2 ;;
     --port) PORT="$2"; shift 2 ;;
     --addr) ADDR="$2"; ADDR_FROM_FLAG="true"; shift 2 ;;
+    --public) EXPOSURE="public"; shift ;;
+    --local) EXPOSURE="local"; shift ;;
     --root) FERRY_ROOT_DIR="$2"; shift 2 ;;
     --admin) ADMIN_NAME="$2"; shift 2 ;;
     --no-terminal) NO_TERMINAL="true"; shift ;;
@@ -95,8 +103,35 @@ fi
 # Uninstall path
 # ---------------------------------------------------------------------------
 
+# Firewall: only ufw and firewalld are touched, only when active, and only
+# for Ferry's own port.
+firewall_open() { # firewall_open PORT
+  if command -v ufw >/dev/null 2>&1 && ufw status 2>/dev/null | grep -q '^Status: active'; then
+    step "allowing port $1/tcp in ufw"
+    ufw allow "$1/tcp" comment 'Ferry' >/dev/null
+  elif command -v firewall-cmd >/dev/null 2>&1 && firewall-cmd --state >/dev/null 2>&1; then
+    step "allowing port $1/tcp in firewalld"
+    firewall-cmd --quiet --permanent --add-port="$1/tcp" && firewall-cmd --quiet --reload
+  fi
+}
+firewall_close() { # firewall_close PORT
+  if command -v ufw >/dev/null 2>&1 && ufw status 2>/dev/null | grep -q '^Status: active'; then
+    ufw delete allow "$1/tcp" >/dev/null 2>&1 || true
+  elif command -v firewall-cmd >/dev/null 2>&1 && firewall-cmd --state >/dev/null 2>&1; then
+    firewall-cmd --quiet --permanent --remove-port="$1/tcp" 2>/dev/null && firewall-cmd --quiet --reload || true
+  fi
+}
+is_loopback_addr() { case "${1%:*}" in 127.*|localhost|'[::1]') return 0 ;; esac; return 1; }
+
 if [ "$UNINSTALL" = "true" ]; then
   log "Uninstalling Ferry"
+  if [ -f "$ENV_FILE" ]; then
+    OLD_ADDR="$(sed -n 's/^[[:space:]]*FERRY_ADDR=//p' "$ENV_FILE" | tail -n1 | tr -d "\"' ")"
+    if [ -n "$OLD_ADDR" ] && ! is_loopback_addr "$OLD_ADDR"; then
+      step "removing the firewall rule for port ${OLD_ADDR##*:}"
+      firewall_close "${OLD_ADDR##*:}"
+    fi
+  fi
   if systemctl list-unit-files ferry.service >/dev/null 2>&1; then
     step "stopping and disabling ferry.service"
     systemctl disable --now ferry.service || true
@@ -215,22 +250,37 @@ addr_port() { printf '%s' "${1##*:}"; }
 addr_host() { printf '%s' "${1%:*}"; }
 
 ADDR_CHANGED="false"   # true -> rewrite FERRY_ADDR in an existing ferry.env
-if [ -n "$ADDR" ] || [ -n "$PORT" ]; then
-  if [ -z "$ADDR" ]; then
-    if [ -f "$ENV_FILE" ]; then
-      OLD_ADDR="$(sed -n 's/^[[:space:]]*FERRY_ADDR=//p' "$ENV_FILE" | tail -n1 | tr -d "\"' ")"
-      ADDR="$(addr_host "${OLD_ADDR:-127.0.0.1:8080}"):${PORT}"
-    else
-      ADDR="127.0.0.1:${PORT}"
-    fi
+OLD_ADDR=""
+[ -f "$ENV_FILE" ] && OLD_ADDR="$(sed -n 's/^[[:space:]]*FERRY_ADDR=//p' "$ENV_FILE" | tail -n1 | tr -d "\"' ")"
+
+# An existing install that only listens on localhost: offer to open it up.
+if [ -f "$ENV_FILE" ] && [ -z "$EXPOSURE" ] && [ -z "$ADDR" ] && is_loopback_addr "${OLD_ADDR:-127.0.0.1:8080}"; then
+  if [ "$ASSUME_YES" != "true" ] && [ -t 0 ]; then
+    printf 'Ferry currently only listens on this server (%s).\nMake it reachable from the internet over HTTPS at the server'"'"'s IP? [Y/n] ' "${OLD_ADDR:-127.0.0.1:8080}"
+    read -r REPLY_PUBLIC || REPLY_PUBLIC=""
+    case "$REPLY_PUBLIC" in [nN]*) EXPOSURE="local" ;; *) EXPOSURE="public" ;; esac
   fi
+fi
+case "$EXPOSURE" in
+  public) BIND_HOST="0.0.0.0" ;;
+  local) BIND_HOST="127.0.0.1" ;;
+  *) if [ -f "$ENV_FILE" ]; then BIND_HOST="$(addr_host "${OLD_ADDR:-127.0.0.1:8080}")"; else BIND_HOST="0.0.0.0"; fi ;;
+esac
+
+if [ -n "$EXPOSURE" ] && [ -z "$ADDR" ] && [ -z "$PORT" ] && [ -f "$ENV_FILE" ]; then
+  # Only the host changes; keep the port.
+  PORT="$(addr_port "${OLD_ADDR:-127.0.0.1:8080}")"
+fi
+if [ -n "$ADDR" ] || [ -n "$PORT" ]; then
+  [ -n "$ADDR" ] || ADDR="${BIND_HOST}:${PORT}"
+
   LISTEN_PORT="$(addr_port "$ADDR")"
   case "$LISTEN_PORT" in ''|*[!0-9]*) die "invalid port in '$ADDR'" ;; esac
   if port_taken_by_other "$LISTEN_PORT"; then
     HOLDER_NAME="$(port_holder "$LISTEN_PORT")"
     die "port $LISTEN_PORT is already in use${HOLDER_NAME:+ by '$HOLDER_NAME'}. Pick another --port, or leave it out and the installer will choose a free one."
   fi
-  [ -f "$ENV_FILE" ] && ADDR_CHANGED="true"
+  [ -f "$ENV_FILE" ] && [ "$ADDR" != "$OLD_ADDR" ] && ADDR_CHANGED="true"
 elif [ -f "$ENV_FILE" ]; then
   CONFIGURED_ADDR="$(sed -n 's/^[[:space:]]*FERRY_ADDR=//p' "$ENV_FILE" | tail -n1 | tr -d "\"' ")"
   ADDR="${CONFIGURED_ADDR:-127.0.0.1:8080}"
@@ -250,7 +300,7 @@ else
     PORT="$(random_free_port)" || die "port 8080 is in use and no free port was found. Re-run with --port PORT."
     log "Port 8080 is in use${HOLDER_NAME:+ by '$HOLDER_NAME'}, so Ferry will use port $PORT instead"
   fi
-  ADDR="127.0.0.1:${PORT}"
+  ADDR="${BIND_HOST}:${PORT}"
 fi
 
 fetch() { # fetch URL DEST
@@ -375,6 +425,20 @@ fi
 
 mkdir -p /opt/ferry/bin  # reserved for future use; the binary itself lives in $BIN_PATH
 
+# Ferry serves HTTPS on public addresses from 0.2.0 on. An older binary
+# would serve plain HTTP there, so keep it on localhost instead.
+if ! is_loopback_addr "$ADDR"; then
+  BIN_VER="$("$NEW_BIN" version 2>/dev/null | head -n1 | sed 's/^v//')"
+  case "$BIN_VER" in
+    0.0.*|0.1.*)
+      log "WARNING: Ferry $BIN_VER can't serve HTTPS on its own (that needs 0.2.0 or newer), so it stays on localhost."
+      ADDR="127.0.0.1:$(addr_port "$ADDR")"
+      [ -f "$ENV_FILE" ] && [ "$ADDR" != "$OLD_ADDR" ] && ADDR_CHANGED="true"
+      [ -f "$ENV_FILE" ] && [ "$ADDR" = "$OLD_ADDR" ] && ADDR_CHANGED="false"
+      ;;
+  esac
+fi
+
 # ---------------------------------------------------------------------------
 # 6. Install the binary (upgrade-aware: back up the previous one)
 # ---------------------------------------------------------------------------
@@ -478,6 +542,14 @@ else
   log "Upgrade run: skipping admin user creation (existing users are untouched)"
 fi
 
+if ! is_loopback_addr "$ADDR"; then
+  firewall_open "$(addr_port "$ADDR")"
+fi
+if [ -n "$OLD_ADDR" ] && ! is_loopback_addr "$OLD_ADDR" && [ "$(addr_port "$OLD_ADDR")" != "$(addr_port "$ADDR")" ]; then
+  step "removing the old firewall rule for port $(addr_port "$OLD_ADDR")"
+  firewall_close "$(addr_port "$OLD_ADDR")"
+fi
+
 # ---------------------------------------------------------------------------
 # 9. Install the systemd unit and (re)start
 # ---------------------------------------------------------------------------
@@ -529,28 +601,51 @@ fi
 # Summary
 # ---------------------------------------------------------------------------
 
+PORT_NOW="$(addr_port "$ADDR")"
+PUBLIC_IP="$(ip -4 route get 1.1.1.1 2>/dev/null | sed -n 's/.* src \([0-9.]*\).*/\1/p' | head -n1)"
+[ -n "$PUBLIC_IP" ] || PUBLIC_IP="$(hostname -I 2>/dev/null | awk '{print $1}')"
+FINGERPRINT=""
+if [ -f "$DATA_DIR/tls/selfsigned.crt" ] && command -v openssl >/dev/null 2>&1; then
+  FINGERPRINT="$(openssl x509 -noout -fingerprint -sha256 -in "$DATA_DIR/tls/selfsigned.crt" 2>/dev/null | sed 's/.*=//')"
+fi
+
 echo
 log "Ferry is running ($NEW_VERSION)"
-echo "  Local URL:       http://$ADDR"
-echo "  Config:           $ENV_FILE"
-echo "  Data:             $DATA_DIR"
-echo "  Managed files:     $FERRY_ROOT_DIR"
-echo "  Service:           systemctl status ferry"
-echo "  Logs:               journalctl -u ferry -f"
+echo
+if is_loopback_addr "$ADDR"; then
+  echo "  Ferry only listens on this server ($ADDR)."
+  echo "  From your own computer, open an SSH tunnel:"
+  echo "    ssh -L ${PORT_NOW}:127.0.0.1:${PORT_NOW} <user>@${PUBLIC_IP:-<this-server>}"
+  echo "  then open http://localhost:${PORT_NOW}"
+  echo "  To make it reachable from the internet instead: sudo bash install.sh --public"
+else
+  echo "  Open Ferry:   https://${PUBLIC_IP:-<this-server-ip>}:${PORT_NOW}"
+  echo
+  echo "  Your browser will warn about the certificate the first time. That's expected:"
+  echo "  Ferry made its own certificate, so the connection is encrypted but no public"
+  echo "  authority vouches for it. Continue past the warning once."
+  if [ -n "$FINGERPRINT" ]; then
+    echo "  To be sure it's your server, its SHA-256 fingerprint is:"
+    echo "    $FINGERPRINT"
+  fi
+  echo
+  echo "  Want a proper domain with no warning? Point an A record at ${PUBLIC_IP:-this server},"
+  echo "  then add it in Ferry under Settings > Access. Ferry gets a free Let's Encrypt"
+  echo "  certificate and serves the domain on port 443 (ports 80 and 443 must be open:"
+  echo "  sudo ufw allow 80,443/tcp)."
+  echo
+  echo "  If the address doesn't load, check your hosting provider's firewall too: port"
+  echo "  ${PORT_NOW}/tcp must be allowed there as well."
+fi
 echo
 if [ -n "$GENERATED_PASSWORD" ]; then
-  echo "  Admin login:        $ADMIN_NAME / $GENERATED_PASSWORD"
-  echo "  (This password is shown ONCE. Log in and change it, or run:"
+  echo "  Admin login:  $ADMIN_NAME / $GENERATED_PASSWORD"
+  echo "  (Shown ONCE. Change it after signing in, or run:"
   echo "   sudo -u $SVC_USER $BIN_PATH user passwd $ADMIN_NAME --config $ENV_FILE)"
   echo
 fi
-if [[ "$ADDR" == 127.0.0.1:* ]]; then
-  echo "  Ferry is bound to localhost only. From your workstation, reach it via an SSH tunnel:"
-  echo "    ssh -L ${ADDR##*:}:127.0.0.1:${ADDR##*:} <user>@<this-host>"
-  echo "  then open http://localhost:${ADDR##*:}"
-fi
+echo "  Config:   $ENV_FILE"
+echo "  Files:    $FERRY_ROOT_DIR"
+echo "  Logs:     journalctl -u ferry -f"
 echo
-echo "  For real remote access, put a reverse proxy with HTTPS in front — see docs/REVERSE_PROXY.md."
-echo "  Sending the terminal feature over plain HTTP exposes a full shell login to anyone on the network path."
-echo
-echo "  Next steps: docs/DEPLOYMENT.md, docs/CONFIGURATION.md, SECURITY.md"
+echo "  Docs: https://github.com/jsxcultivator/ferry#readme"

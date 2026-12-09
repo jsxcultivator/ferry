@@ -120,5 +120,17 @@ All endpoints return `403 disabled` if `FERRY_TERMINAL=false` or the user lacks 
 ## System
 - `GET /api/system` → `{"hostname","os":"Ubuntu 24.04.1 LTS","kernel","arch","version","go_version","started_at","process":{"uid","gid","user","groups":[...]},"root_label","disk":{total,free,used}}`
 
+## Access (admins only)
+
+Non-admins get `403 forbidden` on all three.
+
+- `GET /api/access` → `{mode, addr, urls[], public_ips[], fingerprint?, domain:{name, state, error?, warning?, not_after?, url?}}`.
+  `mode` is `off` | `self-signed` | `files`. `domain.state` is `""` (none) | `issuing` | `active` | `error`.
+- `PUT /api/access/domain` `{domain, force?}` → the same status, with `domain.state` = `issuing`; poll `GET /api/access` until it settles.
+  The domain may be pasted as a URL; it is normalised. Problems return `422` with
+  `{"error":{"code","message","overridable"}}`, where `code` is `domain_invalid`, `domain_dns_missing`,
+  `domain_dns_mismatch` (overridable with `force: true`, for NAT) or `domain_port_in_use`. `message` is written for people.
+- `DELETE /api/access/domain` → status with no domain. Stops serving ports 443/80; the main address is unaffected.
+
 ## Read-only users
 If `user.read_only`, every mutating fs/editor/upload endpoint returns `403 forbidden`. Read-only users also never get a terminal, even when `can_terminal` is set: a shell would bypass the restriction. Terminal endpoints return `403 disabled` and `capabilities.terminal` is `false`.

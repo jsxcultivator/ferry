@@ -7,10 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-09
+
+### Added
+- Ferry is reachable from the internet out of the box. New installs listen on all addresses over HTTPS, using a self-signed certificate Ferry creates itself. The installer prints the public URL and the certificate's fingerprint, and opens the port in ufw/firewalld. `--local` keeps the old localhost-only setup, and `--public` / `--local` switch an existing install. Re-running the installer on a localhost-only install asks whether to make it public.
+- Custom domains from the web interface (Settings → Access, admins only). Ferry checks the DNS record, opens ports 443 and 80, gets a Let's Encrypt certificate and renews it, with no restart. The IP address keeps working.
+- `http://` requests to Ferry's HTTPS port are redirected to `https://`.
+- New settings: `FERRY_TLS`, `FERRY_ACME_EMAIL`, `FERRY_ACME_DIRECTORY`, `FERRY_DOMAIN_HTTPS_PORT`, `FERRY_DOMAIN_HTTP_PORT`.
+
+### Security
+- The systemd unit grants `CAP_NET_BIND_SERVICE` (for ports 80/443) and nothing else. Ferry clears its ambient capabilities at startup, so terminal shells don't inherit it.
+- The installer never puts a pre-0.2.0 binary (which can't serve HTTPS by itself) on a public address.
+
+### Fixed
+- Re-running the installer when another program has taken Ferry's configured port moves Ferry to a free port. Only the `FERRY_ADDR` line in `ferry.env` is changed, and the old file is kept as `ferry.env.bak`. `--port` on an upgrade moves an existing install to that port.
+
+## [0.1.1] - 2026-12-09
+
 ### Fixed
 - The installer checks the listen port before installing. Without `--port`/`--addr` it uses 8080 when free and otherwise picks a random free port (20000–32767) and prints it. An explicit `--port` that is taken stops the install and names the program holding it. Before, a taken port only showed up as a failed healthcheck at the end.
 - Re-running the installer on an existing install now reads `FERRY_ADDR` from `/etc/ferry/ferry.env`, so the healthcheck and summary use the configured port instead of assuming 8080.
-- Re-running the installer when another program has taken Ferry's configured port moves Ferry to a free port. Only the `FERRY_ADDR` line in `ferry.env` is changed, and the old file is kept as `ferry.env.bak`. `--port` on an upgrade moves an existing install to that port.
 - `ferry serve` binds the port before it logs "listening". If the port is in use, it exits with a message that says so and suggests setting `FERRY_ADDR`.
 
 ## [0.1.0] - 2026-12-09

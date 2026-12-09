@@ -1,8 +1,10 @@
 package main
 
 import (
+	"crypto/tls"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"time"
 
@@ -35,8 +37,22 @@ func cmdHealthcheck(args []string) error {
 			i++
 		}
 	}
-	client := &http.Client{Timeout: 5 * time.Second}
-	resp, err := client.Get("http://" + addr + "/healthz")
+	// A wildcard bind is checked over loopback.
+	if host, port, err := net.SplitHostPort(addr); err == nil && (host == "" || host == "0.0.0.0" || host == "::") {
+		addr = net.JoinHostPort("127.0.0.1", port)
+	}
+	// Try HTTPS first (Ferry's own certificate is self-signed, and this is
+	// a liveness probe against our own process, so it isn't verified),
+	// then plain HTTP. Redirects are not followed.
+	client := &http.Client{
+		Timeout:       5 * time.Second,
+		Transport:     &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}}, //nolint:gosec // local liveness probe
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}
+	resp, err := client.Get("https://" + addr + "/healthz")
+	if err != nil {
+		resp, err = client.Get("http://" + addr + "/healthz")
+	}
 	if err != nil {
 		return fmt.Errorf("healthcheck failed: %w", err)
 	}

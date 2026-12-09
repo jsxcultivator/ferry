@@ -100,16 +100,51 @@ journalctl -u ferry --since today
 ```
 Set `FERRY_LOG_FORMAT=json` if you ship logs to something that parses JSON.
 
-## Ports and firewall
+## Ports, HTTPS and firewall
 
-Ferry binds `127.0.0.1:8080` by default — nothing to open on the firewall
-for a localhost + reverse-proxy setup (see `docs/REVERSE_PROXY.md`). If you
-set `FERRY_ADDR=0.0.0.0:8080` to expose it directly (not recommended without
-TLS in front), open only that port, and preferably restrict it with your
-firewall to known source IPs:
+The installer makes Ferry public by default: `FERRY_ADDR=0.0.0.0:<port>`,
+served over HTTPS with a self-signed certificate Ferry creates in
+`/var/lib/ferry/tls/` (it covers the server's IP addresses and hostname, and
+is regenerated if they change). Typing `http://` on that port redirects to
+`https://`. If ufw or firewalld is active, the installer allows that one
+port and removes the rule again on uninstall. Your hosting provider's
+firewall (security groups and the like) is outside the server, so allow the
+port there yourself.
+
+To restrict who can connect at all, replace the installer's rule with one
+for known source addresses:
 ```
-sudo ufw allow from <trusted-cidr> to any port 8080 proto tcp
+sudo ufw delete allow <port>/tcp
+sudo ufw allow from <trusted-cidr> to any port <port> proto tcp
 ```
+
+`--local` installs (or `FERRY_ADDR=127.0.0.1:<port>`) speak plain HTTP on
+localhost and need nothing opened; reach them through an SSH tunnel or your
+own reverse proxy (`docs/REVERSE_PROXY.md`). Re-run the installer with
+`--public` or `--local` to switch an existing install.
+
+### Custom domain
+
+An admin can add a domain in **Settings → Access**. Ferry checks that the
+domain's A/AAAA record points at this server, then opens ports 443 and 80
+and gets a certificate from Let's Encrypt (TLS-ALPN-01 on 443, or HTTP-01
+on 80), with no restart. Certificates are cached in `/var/lib/ferry/acme/`
+and renewed automatically. Port 80 also redirects `http://` to `https://`.
+The IP address keeps working alongside the domain.
+
+Requirements:
+- ports 80 and 443 open (`sudo ufw allow 80,443/tcp`, plus your provider's
+  firewall);
+- nothing else listening on 443 for that address (nginx, Apache, Caddy). If
+  something is, Ferry says so in Settings → Access; put Ferry behind that
+  program instead (`docs/REVERSE_PROXY.md`);
+- with Cloudflare, set the record to "DNS only" (grey cloud).
+
+The systemd unit grants Ferry exactly one capability for this,
+`CAP_NET_BIND_SERVICE` (binding ports below 1024). Ferry clears its ambient
+capability set at startup, so terminal shells and other processes it starts
+do not inherit it. Docker images default to `FERRY_TLS=off`; the domain
+feature there needs ports 80/443 published to the container.
 
 ## Access modes
 

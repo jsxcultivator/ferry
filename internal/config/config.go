@@ -14,11 +14,17 @@ import (
 
 // Config holds every tunable described in docs/CONFIGURATION.md.
 type Config struct {
-	Addr           string
-	DataDir        string
-	Root           string
-	TLSCert        string
-	TLSKey         string
+	Addr    string
+	DataDir string
+	Root    string
+	TLSCert string
+	TLSKey  string
+	TLS     string // "auto" | "self-signed" | "off"
+
+	ACMEEmail      string
+	ACMEDirectory  string
+	DomainHTTPS    int
+	DomainHTTP     int
 	SecureCookies  string // "auto" | "true" | "false"
 	TrustedProxies []*net.IPNet
 	Origins        []string
@@ -62,6 +68,9 @@ func Default() *Config {
 		DataDir:             "/var/lib/ferry",
 		Root:                "/srv/ferry",
 		SecureCookies:       "auto",
+		TLS:                 "auto",
+		DomainHTTPS:         443,
+		DomainHTTP:          80,
 		SessionTTL:          12 * time.Hour,
 		SessionIdle:         2 * time.Hour,
 		LoginMaxFails:       5,
@@ -191,6 +200,15 @@ func Load(configFile string) (*Config, error) {
 	if v, ok := get("FERRY_TLS_KEY"); ok {
 		cfg.TLSKey = v
 	}
+	if v, ok := get("FERRY_TLS"); ok && v != "" {
+		cfg.TLS = v
+	}
+	if v, ok := get("FERRY_ACME_EMAIL"); ok {
+		cfg.ACMEEmail = v
+	}
+	if v, ok := get("FERRY_ACME_DIRECTORY"); ok {
+		cfg.ACMEDirectory = v
+	}
 	if v, ok := get("FERRY_SECURE_COOKIES"); ok {
 		cfg.SecureCookies = v
 	}
@@ -275,6 +293,12 @@ func Load(configFile string) (*Config, error) {
 	if cfg.MaxBodyBytes, err = sizeVal(get, "FERRY_MAX_BODY_BYTES", cfg.MaxBodyBytes); err != nil {
 		return nil, err
 	}
+	if cfg.DomainHTTPS, err = intVal(get, "FERRY_DOMAIN_HTTPS_PORT", cfg.DomainHTTPS); err != nil {
+		return nil, err
+	}
+	if cfg.DomainHTTP, err = intVal(get, "FERRY_DOMAIN_HTTP_PORT", cfg.DomainHTTP); err != nil {
+		return nil, err
+	}
 	if v, ok := get("FERRY_LOG_LEVEL"); ok {
 		cfg.LogLevel = v
 	}
@@ -353,6 +377,11 @@ func (c *Config) Validate() error {
 	case "auto", "true", "false":
 	default:
 		return fmt.Errorf("FERRY_SECURE_COOKIES must be auto, true or false, got %q", c.SecureCookies)
+	}
+	switch c.TLS {
+	case "auto", "self-signed", "off":
+	default:
+		return fmt.Errorf("FERRY_TLS must be auto, self-signed or off, got %q", c.TLS)
 	}
 	if (c.TLSCert == "") != (c.TLSKey == "") {
 		return fmt.Errorf("FERRY_TLS_CERT and FERRY_TLS_KEY must both be set or both empty")

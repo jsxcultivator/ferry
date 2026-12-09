@@ -12,6 +12,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/jsxcultivator/ferry/internal/access"
 	"github.com/jsxcultivator/ferry/internal/auth"
 	"github.com/jsxcultivator/ferry/internal/config"
 	"github.com/jsxcultivator/ferry/internal/httpapi"
@@ -45,6 +46,10 @@ func cmdServe(args []string) error {
 		fmt.Fprintln(os.Stderr, "WARNING: ferry is running as root (FERRY_ALLOW_ROOT=true). This is not recommended.")
 	}
 
+	if err := dropAmbientCaps(); err != nil {
+		return fmt.Errorf("clearing inherited capabilities: %w", err)
+	}
+
 	if err := os.MkdirAll(cfg.DataDir, 0700); err != nil {
 		return fmt.Errorf("creating data dir %s: %w", cfg.DataDir, err)
 	}
@@ -72,6 +77,17 @@ func cmdServe(args []string) error {
 	}
 	uploadMgr.Janitor()
 
+	acc, err := access.New(access.Options{
+		DataDir: cfg.DataDir, Addr: cfg.Addr, TLS: cfg.TLS,
+		CertFile: cfg.TLSCert, KeyFile: cfg.TLSKey,
+		ACMEDirectory: cfg.ACMEDirectory, ACMEEmail: cfg.ACMEEmail,
+		HTTPSPort: cfg.DomainHTTPS, HTTPPort: cfg.DomainHTTP,
+		Settings: db,
+	})
+	if err != nil {
+		return err
+	}
+
 	app := &httpapi.App{
 		Cfg:        cfg,
 		DB:         db,
@@ -83,6 +99,7 @@ func cmdServe(args []string) error {
 			MaxTotal: cfg.TerminalMaxTotal, IdleTimeout: cfg.TerminalIdleTimeout,
 		}),
 		Uploads: uploadMgr,
+		Access:  acc,
 		Started: time.Now().UTC(),
 	}
 
@@ -102,11 +119,13 @@ func cmdServe(args []string) error {
 		}
 	}()
 
+	handler := httpapi.NewRouter(app)
 	srv := &http.Server{
 		Addr:              cfg.Addr,
-		Handler:           httpapi.NewRouter(app),
+		Handler:           handler,
 		ReadHeaderTimeout: 10 * time.Second,
 		IdleTimeout:       120 * time.Second,
+		TLSConfig:         acc.MainTLSConfig(),
 	}
 
 	// Bind before announcing, so "listening" is only printed once the port
@@ -118,19 +137,36 @@ func cmdServe(args []string) error {
 		}
 		return fmt.Errorf("cannot listen on %s: %w", cfg.Addr, err)
 	}
-	errCh := make(chan error, 1)
+	errCh := make(chan error, 2)
+	var redirect *http.Server
 	go func() {
 		var serveErr error
-		if cfg.TLSCert != "" {
-			serveErr = srv.ServeTLS(ln, cfg.TLSCert, cfg.TLSKey)
+		if srv.TLSConfig != nil {
+			// One port, both schemes: TLS is served, plain http:// gets
+			// redirected to https:// instead of an error page.
+			split := access.NewSplitListener(ln)
+			redirect = &http.Server{Handler: access.RedirectToHTTPS(), ReadHeaderTimeout: 10 * time.Second}
+			go func() {
+				if err := redirect.Serve(split.Plain()); err != nil && !errors.Is(err, http.ErrServerClosed) && !errors.Is(err, net.ErrClosed) {
+					errCh <- err
+				}
+			}()
+			serveErr = srv.ServeTLS(split.TLS(), "", "")
 		} else {
 			serveErr = srv.Serve(ln)
 		}
-		if serveErr != nil && !errors.Is(serveErr, http.ErrServerClosed) {
+		if serveErr != nil && !errors.Is(serveErr, http.ErrServerClosed) && !errors.Is(serveErr, net.ErrClosed) {
 			errCh <- serveErr
 		}
 	}()
-	fmt.Fprintf(os.Stderr, "ferry listening on %s\n", ln.Addr())
+	acc.Start(handler)
+	fmt.Fprintf(os.Stderr, "ferry listening on %s (%s)\n", ln.Addr(), describeMode(acc))
+	for _, u := range access.MainURLs(cfg.Addr, acc.Mode()) {
+		fmt.Fprintf(os.Stderr, "  open %s\n", u)
+	}
+	if fp := acc.Fingerprint(); fp != "" {
+		fmt.Fprintf(os.Stderr, "  self-signed certificate SHA-256 %s\n", fp)
+	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -146,8 +182,22 @@ func cmdServe(args []string) error {
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	app.Terminals.Shutdown()
+	acc.Shutdown(shutdownCtx)
+	if redirect != nil {
+		_ = redirect.Shutdown(shutdownCtx)
+	}
 	if err := srv.Shutdown(shutdownCtx); err != nil {
 		return fmt.Errorf("graceful shutdown: %w", err)
 	}
 	return nil
+}
+
+func describeMode(acc *access.Manager) string {
+	switch acc.Mode() {
+	case access.ModeSelfSigned:
+		return "https, self-signed certificate"
+	case access.ModeFiles:
+		return "https, certificate from FERRY_TLS_CERT"
+	}
+	return "plain http"
 }

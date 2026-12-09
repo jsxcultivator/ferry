@@ -6,6 +6,7 @@ export type ErrorCode =
   | 'conflict' | 'exists' | 'stale' | 'too_large' | 'rate_limited' | 'unsupported'
   | 'permission_denied' | 'outside_root' | 'not_a_directory' | 'is_a_directory'
   | 'not_empty' | 'binary' | 'disabled' | 'internal' | 'network'
+  | 'domain_invalid' | 'domain_dns_missing' | 'domain_dns_mismatch' | 'domain_port_in_use'
 
 export class ApiError extends Error {
   code: ErrorCode
@@ -14,6 +15,7 @@ export class ApiError extends Error {
   conflicts?: string[]
   currentEtag?: string
   offset?: number
+  overridable?: boolean
 
   constructor(code: ErrorCode, message: string, status: number, extra?: Record<string, unknown>) {
     super(message)
@@ -24,6 +26,7 @@ export class ApiError extends Error {
       this.conflicts = extra.conflicts as string[] | undefined
       this.currentEtag = extra.current_etag as string | undefined
       this.offset = extra.offset as number | undefined
+      this.overridable = extra.overridable as boolean | undefined
     }
   }
 }
@@ -111,6 +114,7 @@ async function request<T>(path: string, opts: RequestOptions = {}): Promise<T> {
       conflicts: err?.conflicts,
       current_etag: err?.current_etag,
       offset: err?.offset,
+      overridable: err?.overridable,
     })
   }
 
@@ -367,6 +371,33 @@ export const recentApi = {
 
 export const systemApi = {
   info: () => request<SystemInfo>('/system'),
+}
+
+// ---- Access (admin) ----------------------------------------------------
+
+export type DomainState = '' | 'issuing' | 'active' | 'error'
+
+export interface AccessStatus {
+  mode: 'off' | 'self-signed' | 'files'
+  addr: string
+  urls: string[]
+  public_ips: string[]
+  fingerprint?: string
+  domain: {
+    name: string
+    state: DomainState
+    error?: string
+    warning?: string
+    not_after?: string
+    url?: string
+  }
+}
+
+export const accessApi = {
+  status: () => request<AccessStatus>('/access'),
+  setDomain: (domain: string, force = false) =>
+    request<AccessStatus>('/access/domain', { method: 'PUT', body: { domain, force } }),
+  clearDomain: () => request<AccessStatus>('/access/domain', { method: 'DELETE' }),
 }
 
 // ---- Health (unauthenticated) ------------------------------------------

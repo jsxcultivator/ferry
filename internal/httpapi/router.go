@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/jsxcultivator/ferry/internal/access"
 	"github.com/jsxcultivator/ferry/internal/auth"
 	"github.com/jsxcultivator/ferry/internal/config"
 	"github.com/jsxcultivator/ferry/internal/fsx"
@@ -31,6 +32,7 @@ type App struct {
 	Challenges *auth.ChallengeStore
 	Terminals  terminal.Manager
 	Uploads    *upload.Manager
+	Access     *access.Manager // nil in tests that don't need it
 	Started    time.Time
 	Log        *slog.Logger
 }
@@ -154,6 +156,9 @@ func NewRouter(a *App) http.Handler {
 			r.Delete("/recent", a.handleClearRecent)
 
 			r.Get("/system", a.handleSystem)
+			r.Get("/access", a.handleGetAccess)
+			r.Put("/access/domain", a.handleSetDomain)
+			r.Delete("/access/domain", a.handleClearDomain)
 		})
 	})
 

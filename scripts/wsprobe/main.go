@@ -9,6 +9,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -31,6 +32,14 @@ func main() {
 
 	jar, _ := cookiejar.New(nil)
 	client := &http.Client{Jar: jar, Timeout: 15 * time.Second}
+	// WSPROBE_INSECURE=1 accepts Ferry's self-signed certificate (test use only).
+	if os.Getenv("WSPROBE_INSECURE") == "1" {
+		client.Transport = &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}} //nolint:gosec // test probe
+	}
+	probeCmd := os.Getenv("WSPROBE_CMD")
+	if probeCmd == "" {
+		probeCmd = "id"
+	}
 
 	// 1. login
 	loginBody, _ := json.Marshal(map[string]string{"username": user, "password": pass})
@@ -86,7 +95,7 @@ func main() {
 
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
-	conn, wsResp, err := websocket.Dial(ctx, wsURL, &websocket.DialOptions{HTTPHeader: header})
+	conn, wsResp, err := websocket.Dial(ctx, wsURL, &websocket.DialOptions{HTTPHeader: header, HTTPClient: &http.Client{Transport: client.Transport}})
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "ws dial failed: %v\n", err)
 		if wsResp != nil {
@@ -98,7 +107,7 @@ func main() {
 	fmt.Println("websocket connected")
 
 	sentinel := "WSPROBE_DONE"
-	must(conn.Write(ctx, websocket.MessageBinary, []byte("id; echo "+sentinel+"\n")))
+	must(conn.Write(ctx, websocket.MessageBinary, []byte(probeCmd+"; id; echo "+sentinel+"\n")))
 
 	deadline := time.Now().Add(10 * time.Second)
 	var got []byte

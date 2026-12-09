@@ -7,17 +7,20 @@ import { authApi, systemApi, type SessionInfo, type SystemInfo } from '@/lib/api
 import { usePrefsStore } from '@/store/prefs'
 import { useAuthStore } from '@/store/auth'
 import { toast } from 'sonner'
+import { AccessTab } from './AccessTab'
 
-type Tab = 'theme' | 'view' | 'editor' | 'terminal' | 'account' | 'about'
+type Tab = 'theme' | 'view' | 'editor' | 'terminal' | 'account' | 'access' | 'about'
 
 export function SettingsPanel({ onClose }: { onClose: () => void }) {
   const [tab, setTab] = useState<Tab>('theme')
+  const isAdmin = useAuthStore((s) => s.user?.is_admin ?? false)
+  const tabs: Tab[] = ['theme', 'view', 'editor', 'terminal', 'account', ...(isAdmin ? (['access'] as Tab[]) : []), 'about']
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
       <DialogContent title="Settings" className="max-w-lg">
         <div className="flex gap-4">
           <nav className="flex w-28 shrink-0 flex-col gap-0.5">
-            {(['theme', 'view', 'editor', 'terminal', 'account', 'about'] as Tab[]).map((t) => (
+            {tabs.map((t) => (
               <button
                 key={t}
                 onClick={() => setTab(t)}
@@ -33,6 +36,7 @@ export function SettingsPanel({ onClose }: { onClose: () => void }) {
             {tab === 'editor' && <EditorTab />}
             {tab === 'terminal' && <TerminalTab />}
             {tab === 'account' && <AccountTab />}
+            {tab === 'access' && isAdmin && <AccessTab />}
             {tab === 'about' && <AboutTab />}
           </div>
         </div>

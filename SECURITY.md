@@ -70,6 +70,23 @@ summarized in `docs/ARCHITECTURE.md`. This expands on it.
 - No built-in audit log shipping (only `journalctl`/stdout logs). Ship them
   elsewhere yourself if you need retention or alerting.
 
+## Network exposure
+
+New installs listen on all addresses and always use TLS: a self-signed
+certificate by default, or a Let's Encrypt certificate once an admin adds a
+domain. Plain HTTP is only ever served on loopback addresses (or when
+`FERRY_TLS=off` is set explicitly for a TLS-terminating reverse proxy). The
+self-signed certificate's SHA-256 fingerprint is printed by the installer,
+logged at startup, and shown in Settings → Access, so a first connection
+can be checked against it. Changing the domain is admin-only, needs a valid
+session and CSRF token, and only accepts names that resolve to this server
+(an admin can override the address check for NAT setups).
+
+A public login page will be found by scanners. The login rate limiter,
+Argon2id hashing and optional TOTP are the defences; turn on two-factor
+authentication, or restrict the port to known addresses with your firewall
+(docs/DEPLOYMENT.md).
+
 ## Hardening checklist
 
 - [ ] Run behind a TLS-terminating reverse proxy (`docs/REVERSE_PROXY.md`);

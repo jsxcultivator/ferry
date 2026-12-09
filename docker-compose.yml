@@ -32,6 +32,10 @@ services:
       FERRY_ADDR: 0.0.0.0:8080
       FERRY_DATA_DIR: /data
       FERRY_ROOT: /files
+      # Plain HTTP inside the container; the published port is localhost-only.
+      # Set FERRY_TLS: self-signed (and publish 8080 publicly) to serve HTTPS
+      # straight from the container instead.
+      FERRY_TLS: "off"
       FERRY_LOG_FORMAT: json
       # FERRY_TRUSTED_PROXIES: 172.16.0.0/12   # uncomment if fronted by a proxy
     volumes:

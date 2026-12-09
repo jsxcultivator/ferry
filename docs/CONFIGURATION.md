@@ -7,7 +7,11 @@ Ferry reads environment variables. `ferry serve --config /etc/ferry/ferry.env` l
 | `FERRY_ADDR` | `127.0.0.1:8080` | Listen address. Ferry binds to localhost by default; put it behind a TLS reverse proxy or set TLS vars below |
 | `FERRY_DATA_DIR` | `/var/lib/ferry` | SQLite DB, upload temp dir |
 | `FERRY_ROOT` | `/srv/ferry` | Default filesystem root for users (virtual `/`). Users may have their own `root` |
-| `FERRY_TLS_CERT` / `FERRY_TLS_KEY` | empty | Serve HTTPS directly |
+| `FERRY_TLS` | `auto` | `auto`: HTTPS with your own certificate if `FERRY_TLS_CERT` is set; plain HTTP when `FERRY_ADDR` is a loopback address (SSH tunnel or reverse proxy); otherwise HTTPS with a self-signed certificate Ferry creates in `FERRY_DATA_DIR/tls/`. `self-signed` forces that certificate; `off` forces plain HTTP (only behind a TLS reverse proxy). Plain `http://` requests to an HTTPS port are redirected to `https://`. |
+| `FERRY_TLS_CERT` / `FERRY_TLS_KEY` | empty | Serve HTTPS with this certificate and key |
+| `FERRY_ACME_EMAIL` | empty | Optional contact address sent to Let's Encrypt for the custom domain (expiry notices) |
+| `FERRY_ACME_DIRECTORY` | Let's Encrypt | ACME directory URL. Point it at Let's Encrypt staging (`https://acme-staging-v02.api.letsencrypt.org/directory`) to test without rate limits |
+| `FERRY_DOMAIN_HTTPS_PORT` / `FERRY_DOMAIN_HTTP_PORT` | `443` / `80` | Ports Ferry opens when a custom domain is set in Settings → Access. Port 80 answers Let's Encrypt's challenge and redirects to HTTPS |
 | `FERRY_SECURE_COOKIES` | `auto` | `auto` = Secure when request is TLS or `X-Forwarded-Proto: https` from a trusted proxy; `true`/`false` force |
 | `FERRY_TRUSTED_PROXIES` | empty | Comma list of CIDRs whose `X-Forwarded-For`/`-Proto` are honoured (e.g. `127.0.0.1/32,::1/128`) |
 | `FERRY_ORIGINS` | empty | Extra allowed origins for CSRF/WebSocket checks (e.g. `https://files.example.com`). Request Host is always allowed |

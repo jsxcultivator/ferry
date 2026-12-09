@@ -61,14 +61,17 @@ RestrictRealtime=yes
 RestrictNamespaces=yes
 SystemCallArchitectures=native
 
-# No Linux capabilities by default. Uncomment to let Ferry chown files to
-# users/groups it does not already own (needed for the /api/fs/chown
-# endpoint outside of trivial cases). This is an explicit, narrow privilege
-# escalation — read docs/DEPLOYMENT.md's "access modes" section before
-# enabling it.
-CapabilityBoundingSet=
-#CapabilityBoundingSet=CAP_CHOWN CAP_FOWNER
-#AmbientCapabilities=CAP_CHOWN CAP_FOWNER
+# One Linux capability: CAP_NET_BIND_SERVICE, so Ferry can open ports 80
+# and 443 when an admin adds a custom domain in Settings > Access. Ferry
+# clears its ambient set on startup, so terminal shells and other child
+# processes do NOT inherit it.
+#
+# To also let Ferry chown files to users/groups it does not already own
+# (the /api/fs/chown endpoint outside trivial cases), add CAP_CHOWN
+# CAP_FOWNER to both lines. That is an explicit, narrow privilege
+# escalation — read docs/DEPLOYMENT.md's "access modes" section first.
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+AmbientCapabilities=CAP_NET_BIND_SERVICE
 
 [Install]
 WantedBy=multi-user.target

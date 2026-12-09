@@ -86,21 +86,32 @@ The installer:
 - downloads the latest release and checks its checksum
 - creates a `ferry` system user (Ferry never runs as root)
 - sets up a systemd service
+- opens Ferry's port in your firewall (ufw or firewalld, if one is on)
 - asks you for an admin name and password
 
 With `--yes`, it skips the questions, generates a password and prints it once.
 
 Ferry uses port 8080. If something else on the server already has it, the installer picks a random free port instead and tells you which one at the end. To choose the port yourself, add `--port 8090`.
 
-**3. Open it.** Ferry only listens on `127.0.0.1` (the server itself), so the internet can't reach it. The installer prints the exact tunnel command at the end. With the default port it is:
+**3. Open it.** The installer ends by printing your address, for example:
 
-```bash
-ssh -L 8080:127.0.0.1:8080 you@your-server
+```
+Open Ferry:   https://203.0.113.10:8080
 ```
 
-Then go to **http://localhost:8080** and sign in.
+Ferry always uses HTTPS. Out of the box it makes its own certificate, so your browser shows a warning the first time; continue past it once. The installer also prints the certificate's fingerprint, so you can check it's really your server.
 
-To reach it without a tunnel, put it behind a reverse proxy with HTTPS. [docs/REVERSE_PROXY.md](docs/REVERSE_PROXY.md) has ready-to-paste configs for Nginx, Caddy and Cloudflare Tunnel.
+If the address doesn't load, your hosting provider probably has its own firewall in front of the server (AWS, Google Cloud, Oracle, Hetzner and others do). Allow the port there too.
+
+**4. Add your own domain (optional).** Point an A record for your domain (say `files.example.com`) at the server's IP. Then, in Ferry, open **Settings → Access** and enter the domain. Ferry gets a free certificate from Let's Encrypt and serves the domain on the normal HTTPS port, with no browser warning, and renews it by itself. The IP address keeps working. Ports 80 and 443 need to be open for this (`sudo ufw allow 80,443/tcp`).
+
+<details>
+<summary><b>Keep it private instead</b></summary>
+
+`sudo bash install.sh --local` makes Ferry listen on the server only. You then reach it through an SSH tunnel (`ssh -L 8080:127.0.0.1:8080 you@your-server`, then open http://localhost:8080), or through your own reverse proxy. [docs/REVERSE_PROXY.md](docs/REVERSE_PROXY.md) has ready-to-paste configs for Nginx, Caddy and Cloudflare Tunnel.
+
+To switch an existing install, re-run the installer with `--public` or `--local`.
+</details>
 
 <details>
 <summary><b>Run it with Docker instead</b></summary>
@@ -147,7 +158,8 @@ Ferry reads environment variables, usually from `/etc/ferry/ferry.env`. These ar
 
 | Variable | Default | What it does |
 |---|---|---|
-| `FERRY_ADDR` | `127.0.0.1:8080` | Address and port to listen on |
+| `FERRY_ADDR` | `0.0.0.0:<port>` from the installer | Address and port to listen on |
+| `FERRY_TLS` | `auto` | `auto` uses HTTPS on public addresses and plain HTTP on localhost; `off` and `self-signed` force it |
 | `FERRY_ROOT` | `/srv/ferry` | The folder Ferry shows as `/` |
 | `FERRY_TERMINAL` | `true` | Turns the terminal on or off for everyone |
 | `FERRY_UPLOAD_MAX_BYTES` | `10G` | Largest file you can upload |

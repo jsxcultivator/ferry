@@ -39,6 +39,7 @@ COPY LICENSE README.md /usr/share/doc/ferry/
 ENV FERRY_ADDR=0.0.0.0:8080 \
     FERRY_DATA_DIR=/data \
     FERRY_ROOT=/files \
+    FERRY_TLS=off \
     FERRY_TERMINAL_SHELL=/bin/bash
 
 VOLUME ["/data", "/files"]

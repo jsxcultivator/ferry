@@ -95,10 +95,23 @@ func (a *App) handleTOTPLogin(w http.ResponseWriter, r *http.Request) {
 		writeError(w, err)
 		return
 	}
-	userID, ok := a.Challenges.Consume(req.Challenge)
+	userID, ok := a.Challenges.Attempt(req.Challenge)
 	if !ok {
-		writeError(w, apierr.New(apierr.Unauthorized, "challenge expired or invalid"))
+		writeError(w, apierr.New(apierr.Unauthorized, "This sign-in attempt expired. Enter your password again."))
 		return
+	}
+	// Second-factor brute force protection. A correct password resets the
+	// password limiter, so TOTP failures get their own per-user and per-IP
+	// keys that a fresh password login does not clear.
+	totpUserKey := "totp-user:" + strconv.FormatInt(userID, 10)
+	totpIPKey := "totp-ip:" + clientIP(r, a.Cfg)
+	for _, k := range []string{totpUserKey, totpIPKey} {
+		if ok, retry := a.Limiter.Allow(k); !ok {
+			a.Challenges.Delete(req.Challenge)
+			w.Header().Set("Retry-After", strconv.Itoa(int(retry.Seconds())))
+			writeError(w, apierr.New(apierr.RateLimited, "too many incorrect codes, try again later"))
+			return
+		}
 	}
 	u, err := a.DB.GetUserByID(userID)
 	if err != nil {
@@ -107,9 +120,14 @@ func (a *App) handleTOTPLogin(w http.ResponseWriter, r *http.Request) {
 	}
 	step, ok := auth.VerifyTOTP(u.TOTPSecret, req.Code, auth.CurrentStep(time.Now()), u.TOTPLastStep)
 	if !ok {
-		writeError(w, apierr.New(apierr.Unauthorized, "invalid code"))
+		a.Limiter.RecordFailure(totpUserKey)
+		a.Limiter.RecordFailure(totpIPKey)
+		writeError(w, apierr.New(apierr.Unauthorized, "That code didn't work. Check your authenticator app and try again."))
 		return
 	}
+	a.Challenges.Delete(req.Challenge)
+	a.Limiter.RecordSuccess(totpUserKey)
+	a.Limiter.RecordSuccess(totpIPKey)
 	_ = a.DB.SetTOTPLastStep(u.ID, step)
 	a.finishLogin(w, r, u)
 }
@@ -141,7 +159,7 @@ func (a *App) handleMe(w http.ResponseWriter, r *http.Request) {
 		"user": userView(u, a.RootLabel(u)),
 		"csrf": sess.CSRF,
 		"capabilities": map[string]any{
-			"terminal": a.Cfg.Terminal && u.CanTerminal,
+			"terminal": a.Cfg.Terminal && u.CanTerminal && !u.ReadOnly,
 			"chown":    true,
 		},
 		"server": map[string]any{"version": info.Version, "hostname": info.Hostname},

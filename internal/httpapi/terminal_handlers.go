@@ -14,7 +14,9 @@ import (
 
 func (a *App) terminalGate(w http.ResponseWriter, r *http.Request) (allowed bool) {
 	u := userFromCtx(r.Context())
-	if !a.Cfg.Terminal || !u.CanTerminal {
+	// A shell can write anywhere the OS user can, so a read-only account
+	// never gets one, regardless of can_terminal.
+	if !a.Cfg.Terminal || !u.CanTerminal || u.ReadOnly {
 		writeError(w, apierr.New(apierr.Disabled, "the terminal feature is disabled"))
 		return false
 	}
@@ -131,8 +133,13 @@ func (a *App) handleTerminalWS(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// The Origin was verified above against the same allow-list the CSRF
+	// middleware uses (request Host + FERRY_ORIGINS). The library's own
+	// check only knows r.Host, which wrongly rejects configured origins
+	// behind a reverse proxy, so it is skipped here: our check is stricter
+	// (it also rejects a missing Origin, which the library would allow).
 	c, err := websocket.Accept(w, r, &websocket.AcceptOptions{
-		OriginPatterns: []string{r.Host},
+		InsecureSkipVerify: true,
 	})
 	if err != nil {
 		return

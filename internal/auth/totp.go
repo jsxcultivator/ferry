@@ -87,7 +87,12 @@ func CurrentStep(now time.Time) int64 {
 type Challenge struct {
 	UserID    int64
 	ExpiresAt time.Time
+	Attempts  int
 }
+
+// MaxChallengeAttempts is how many wrong codes a single challenge tolerates
+// before it is destroyed and the user must re-enter their password.
+const MaxChallengeAttempts = 5
 
 // ChallengeStore holds pending TOTP challenges in memory (5 minute TTL).
 type ChallengeStore struct {
@@ -108,6 +113,33 @@ func (s *ChallengeStore) Create(userID int64) (string, error) {
 	defer s.mu.Unlock()
 	s.data[tok] = Challenge{UserID: userID, ExpiresAt: time.Now().Add(5 * time.Minute)}
 	return tok, nil
+}
+
+// Attempt looks up a challenge for one verification attempt without
+// consuming it. Each call counts as an attempt; once MaxChallengeAttempts is
+// reached the challenge is deleted. Call Delete after a successful code.
+func (s *ChallengeStore) Attempt(token string) (int64, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	c, ok := s.data[token]
+	if !ok || time.Now().After(c.ExpiresAt) {
+		delete(s.data, token)
+		return 0, false
+	}
+	c.Attempts++
+	if c.Attempts >= MaxChallengeAttempts {
+		delete(s.data, token)
+	} else {
+		s.data[token] = c
+	}
+	return c.UserID, true
+}
+
+// Delete removes a challenge (after successful verification).
+func (s *ChallengeStore) Delete(token string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.data, token)
 }
 
 // Consume validates and removes a challenge token (single use).

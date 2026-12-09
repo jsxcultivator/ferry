@@ -290,8 +290,8 @@ func BenchmarkList20kDiagnostic(b *testing.B) {
 						continue
 					}
 					le := liteEntry{name: name, size: fi.Size(), mtime: fi.ModTime()}
-					_ = name              // (old code additionally built childRel/childVirt strings here;
-					_ = "/" + name        //  kept as a no-op to preserve the same allocation cost for comparison)
+					_ = name       // (old code additionally built childRel/childVirt strings here;
+					_ = "/" + name //  kept as a no-op to preserve the same allocation cost for comparison)
 					switch entryType(fi) {
 					case "dir":
 						le.isDir = true
